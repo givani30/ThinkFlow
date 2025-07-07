@@ -28,7 +28,6 @@ except ImportError:
     sd = None
     sf = None
 
-# Note: We use faster-whisper's built-in VAD (Silero VAD) instead of webrtcvad
 
 import wave
 import numpy as np
@@ -79,10 +78,21 @@ class VoiceCaptureProvider(BaseCaptureProvider):
         # faster-whisper includes Silero VAD - no additional dependencies needed
     
     def _get_transcriber(self) -> VoiceTranscriber:
-        """Get or create the voice transcriber"""
+        """Get or create the voice transcriber with centralized multilingual config"""
         if self.transcriber is None:
             self.transcriber = VoiceTranscriber(force_cpu=self.force_cpu)
+            # Apply centralized multilingual configuration
+            self._apply_multilingual_config(self.transcriber)
         return self.transcriber
+    
+    def _apply_multilingual_config(self, transcriber: VoiceTranscriber) -> None:
+        """Apply consistent multilingual configuration to any transcriber"""
+        # This ensures both live and final transcribers use identical settings
+        # The configuration will be applied in the transcribe_audio method
+        transcriber._multilingual_config = {
+            "task": "transcribe",  # Always transcribe, never translate
+            "multilingual": True   # Enable proper mixed-language handling
+        }
     
     def _record_audio(self, max_duration: float = 300.0) -> Optional[str]:
         """
@@ -378,6 +388,8 @@ class VoiceCaptureProvider(BaseCaptureProvider):
         # Create and preload a faster transcriber for live transcription
         print("🔄 Preloading live transcription model...")
         live_transcriber = VoiceTranscriber(force_cpu=self.force_cpu, model_size="medium")
+        # Apply the same multilingual configuration as final transcriber
+        self._apply_multilingual_config(live_transcriber)
         
         # Force actual model loading by creating a tiny dummy audio file and transcribing it
         import tempfile

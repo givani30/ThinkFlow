@@ -178,9 +178,17 @@ class VoiceTranscriber:
                 "beam_size": TranscriptionConfig.BEAM_SIZE,
                 "temperature": TranscriptionConfig.TEMPERATURE,
                 "vad_filter": TranscriptionConfig.VAD_FILTER,
-                "task": "transcribe",  # Explicitly transcribe (don't translate)
-                "multilingual": True   # Enable proper multilingual handling
             }
+            
+            # Apply centralized multilingual configuration if available
+            if hasattr(self, '_multilingual_config'):
+                transcribe_params.update(self._multilingual_config)
+            else:
+                # Fallback to default multilingual settings
+                transcribe_params.update({
+                    "task": "transcribe",  # Explicitly transcribe (don't translate)
+                    "multilingual": True   # Enable proper multilingual handling
+                })
             
             # Only add language if explicitly specified (not auto-detect)
             if language:
