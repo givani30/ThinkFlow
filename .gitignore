@@ -37,3 +37,4 @@ tasks/
 
 taskmaster/
 .jj
+whisper_playground/test_models/

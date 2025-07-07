@@ -3,9 +3,22 @@ name = "thinkflow"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.13"
 dependencies = [
+    "faster-whisper>=1.1.1",
+    "openai-whisper>=20250625",
     "rich>=14.0.0",
+    "sounddevice>=0.5.2",
     "sqlmodel>=0.0.24",
     "typer>=0.16.0",
+    "torch",
+    "torchvision",
+    "torchaudio",
 ]
+
+[project.scripts]
+thinkflow = "thinkflow.cli:app"
+
+[tool.uv]
+package=true
+extra-index-url = ["https://download.pytorch.org/whl/cu118"]
