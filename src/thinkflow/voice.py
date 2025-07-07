@@ -58,14 +58,16 @@ class VoiceTranscriber:
     - Performance monitoring and metrics
     """
     
-    def __init__(self, force_cpu: bool = False):
+    def __init__(self, force_cpu: bool = False, model_size: Optional[str] = None):
         """
         Initialize the transcriber with optimal settings.
         
         Args:
             force_cpu: Force CPU usage even if GPU is available
+            model_size: Override model size (e.g., "medium", "small", "large-v3-turbo")
         """
         self.force_cpu = force_cpu
+        self.model_size_override = model_size
         self.model = None
         self.device = None
         self.model_name = None
@@ -93,14 +95,14 @@ class VoiceTranscriber:
         # Determine device and model
         if not self.force_cpu and TORCH_AVAILABLE and torch.cuda.is_available():
             self.device = "cuda"
-            self.model_name = TranscriptionConfig.GPU_MODEL
+            self.model_name = self.model_size_override or TranscriptionConfig.GPU_MODEL
             self.compute_type = TranscriptionConfig.COMPUTE_TYPE_GPU
             gpu_name = torch.cuda.get_device_name(0)
             logger.info(f"GPU detected: {gpu_name}")
             logger.info(f"Using GPU model: {self.model_name} with {self.compute_type}")
         else:
             self.device = "cpu"
-            self.model_name = TranscriptionConfig.CPU_MODEL
+            self.model_name = self.model_size_override or TranscriptionConfig.CPU_MODEL
             self.compute_type = TranscriptionConfig.COMPUTE_TYPE_CPU
             logger.info("Using CPU mode")
             logger.info(f"Using CPU model: {self.model_name} with {self.compute_type}")
@@ -171,17 +173,31 @@ class VoiceTranscriber:
         
         try:
             # Perform transcription with optimized settings
-            segments, info = self.model.transcribe(
-                str(audio_path),
-                beam_size=TranscriptionConfig.BEAM_SIZE,
-                temperature=TranscriptionConfig.TEMPERATURE,
-                vad_filter=TranscriptionConfig.VAD_FILTER,
-                language=language or TranscriptionConfig.LANGUAGE
-            )
+            # For mixed language: omit language parameter to let model detect per segment
+            transcribe_params = {
+                "beam_size": TranscriptionConfig.BEAM_SIZE,
+                "temperature": TranscriptionConfig.TEMPERATURE,
+                "vad_filter": TranscriptionConfig.VAD_FILTER,
+                "task": "transcribe",  # Explicitly transcribe (don't translate)
+                "multilingual": True   # Enable proper multilingual handling
+            }
             
-            # Extract text from segments
-            text = " ".join([segment.text for segment in segments]).strip()
+            # Only add language if explicitly specified (not auto-detect)
+            if language:
+                transcribe_params["language"] = language
+            
+            segments, info = self.model.transcribe(str(audio_path), **transcribe_params)
+            
+            # Extract text from segments - preserve each segment's detected language
+            segments_list = list(segments)
+            text = " ".join([segment.text for segment in segments_list]).strip()
             transcription_time = time.time() - start_time
+            
+            # Debug: log segment languages (can be removed later)
+            if len(segments_list) > 1:
+                logger.info(f"Segments detected: {len(segments_list)} segments")
+                for i, seg in enumerate(segments_list[:3]):  # Log first 3 segments
+                    logger.info(f"Segment {i}: lang={getattr(seg, 'language', 'unknown')} text={seg.text[:50]}...")
             
             # Calculate performance metrics
             duration = info.duration

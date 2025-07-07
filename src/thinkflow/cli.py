@@ -124,8 +124,8 @@ def voice_file(
 
 @app.command()
 def live(
-    silence_timeout: float = typer.Option(1.5, help="Seconds of silence before auto-stop"),
-    chunk_duration: float = typer.Option(2.0, help="Duration of chunks for live transcription"),
+    silence_timeout: float = typer.Option(2.5, help="Seconds of silence before auto-stop"),
+    chunk_duration: float = typer.Option(1.5, help="Duration of chunks for live transcription"),
     max_duration: float = typer.Option(300.0, help="Maximum recording duration in seconds"),
     language: str = typer.Option(None, help="Language code (None for auto-detect)"),
     force_cpu: bool = typer.Option(False, help="Force CPU usage even if GPU available")

@@ -32,8 +32,14 @@ except ImportError:
 
 import wave
 import numpy as np
+from rich.live import Live
+from rich.text import Text
+from rich.console import Console
 from .base import BaseCaptureProvider, CaptureResult
 from ..voice import VoiceTranscriber
+
+# Rich console for better display
+live_console = Console()
 
 
 class VoiceCaptureProvider(BaseCaptureProvider):
@@ -326,8 +332,8 @@ class VoiceCaptureProvider(BaseCaptureProvider):
     def capture_live(
         self,
         max_duration: float = 300.0,
-        silence_timeout: float = 1.5,
-        chunk_duration: float = 2.0,
+        silence_timeout: float = 2.5,
+        chunk_duration: float = 1.5,  # Reduced from 2.0 to 1.5 for faster first transcription
         language: Optional[str] = None,
         parent_id: Optional[str] = None,
         device: str = "desktop",
@@ -365,11 +371,29 @@ class VoiceCaptureProvider(BaseCaptureProvider):
         all_frames = []
         silent_chunks = 0
         is_recording = False
-        silence_threshold = 5.0  # Threshold for RMS energy (will tune based on debug output)
+        silence_threshold = 2.0  # Lower threshold - more sensitive to quiet speech
         # Calculate chunks needed based on actual audio callback rate (~10 fps)
         silence_chunks_needed = int(silence_timeout * 10)  # Roughly 10 chunks per second
         transcriber = self._get_transcriber()
+        # Create and preload a faster transcriber for live transcription
+        print("🔄 Preloading live transcription model...")
+        live_transcriber = VoiceTranscriber(force_cpu=self.force_cpu, model_size="medium")
+        
+        # Force actual model loading by creating a tiny dummy audio file and transcribing it
+        import tempfile
+        dummy_audio = np.zeros(int(samplerate * 0.1), dtype=np.float32)  # 0.1 second of silence
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
+            sf.write(f.name, dummy_audio, samplerate)
+            dummy_result = live_transcriber.transcribe_audio(f.name)
+            Path(f.name).unlink()  # Clean up
+        
+        print(f"✅ Live model ready: medium on {dummy_result.get('device', 'unknown')}")
         start_time = time.time()
+        
+        # Live display state
+        live_sentence = ""
+        last_live_update = 0
+        detected_session_language = None  # Will be set after first transcription
         
         def callback(indata, frames, time, status):
             """Audio callback - runs in separate thread"""
@@ -377,80 +401,112 @@ class VoiceCaptureProvider(BaseCaptureProvider):
                 print(f"[red]Audio Error:[/red] {status}")
             q.put(indata.copy())
         
-        print("[LIVE] Listening... (speak now)")
+        # Create Rich display objects for live updating text
+        live_text = Text("🎯 Waiting for speech...", style="cyan")
         print(f"[INFO] Will auto-stop after {silence_timeout}s of silence")
         
         try:
-            # Use fixed blocksize for consistent timing
-            blocksize = int(samplerate * 0.1)  # 0.1 second blocks = 1600 samples
-            with sd.InputStream(samplerate=samplerate, channels=channels, 
-                              callback=callback, blocksize=blocksize):
-                frames_per_chunk = int(chunk_duration / 0.1)  # chunks per live transcription
-                frame_count = 0
+            # Use Rich Live display for clean growing text
+            with Live(live_text, console=live_console, refresh_per_second=10, 
+                     auto_refresh=True, redirect_stdout=False) as live_display:
                 
-                while True:
-                    try:
-                        frame = q.get(timeout=0.1)
-                        frame_count += 1
-                        
-                        # Improved RMS-based VAD with debugging
-                        # Convert to float and calculate RMS energy
-                        audio_data = frame.astype(np.float32).flatten()
-                        rms_energy = np.sqrt(np.mean(audio_data ** 2)) * 1000  # Scale up for easier thresholds
-                        has_speech = rms_energy > silence_threshold
-                        
-                        # Optional debug: uncomment to see RMS levels
-                        # if frame_count % 10 == 0:  # Every second
-                        #     print(f"\n[DEBUG] RMS: {rms_energy:.2f}, Threshold: {silence_threshold}, Speech: {has_speech}")
-                        #     print(f"[DEBUG] silent_chunks: {silent_chunks}, needed: {silence_chunks_needed}")
-                        #     print("", end="")
-                        
-                        if has_speech:
-                            if not is_recording:
-                                is_recording = True
-                                print("\n[LIVE] Speech detected, recording...")
-                            all_frames.append(frame)
-                            silent_chunks = 0
-                        else:
-                            # Always append frames when recording (for natural pauses)
-                            if is_recording:
+                # Use fixed blocksize for consistent timing
+                blocksize = int(samplerate * 0.1)  # 0.1 second blocks = 1600 samples
+                with sd.InputStream(samplerate=samplerate, channels=channels, 
+                                  callback=callback, blocksize=blocksize):
+                    frames_per_chunk = int(chunk_duration / 0.1)  # chunks per live transcription
+                    frame_count = 0
+                    
+                    while True:
+                        try:
+                            frame = q.get(timeout=0.1)
+                            frame_count += 1
+                            
+                            # Improved RMS-based VAD with debugging
+                            # Convert to float and calculate RMS energy
+                            audio_data = frame.astype(np.float32).flatten()
+                            rms_energy = np.sqrt(np.mean(audio_data ** 2)) * 1000  # Scale up for easier thresholds
+                            has_speech = rms_energy > silence_threshold
+                            
+                            # Optional debug: uncomment to see RMS levels
+                            # if frame_count % 10 == 0:  # Every second
+                            #     print(f"\n[DEBUG] RMS: {rms_energy:.2f}, Threshold: {silence_threshold}, Speech: {has_speech}")
+                            #     print(f"[DEBUG] silent_chunks: {silent_chunks}, needed: {silence_chunks_needed}")
+                            #     print("", end="")
+                            
+                            if has_speech:
+                                if not is_recording:
+                                    is_recording = True
+                                    live_text.plain = "🎤 Recording..."
+                                    live_display.update(live_text)
                                 all_frames.append(frame)
-                                silent_chunks += 1
+                                silent_chunks = 0
                             else:
-                                # Not recording yet, don't count silence
-                                pass
+                                # Always append frames when recording (for natural pauses)
+                                if is_recording:
+                                    all_frames.append(frame)
+                                    silent_chunks += 1
+                                else:
+                                    # Not recording yet, don't count silence
+                                    pass
+                                
+                            # Show live transcription periodically when recording
+                            if is_recording and frame_count % frames_per_chunk == 0 and len(all_frames) > frames_per_chunk:
+                                # Get transcription of ALL audio recorded so far for growing sentence
+                                result = self._get_cumulative_transcription_with_language(all_frames, live_transcriber, language)
+                                if result:
+                                    new_text, lang_detected = result
+                                    
+                                    # Set session language from first transcription
+                                    if detected_session_language is None and lang_detected:
+                                        detected_session_language = lang_detected
+                                        print(f"\n🌍 Session language detected: {detected_session_language}")
+                                    
+                                    if new_text and new_text != live_sentence:
+                                        live_sentence = new_text
+                                        last_live_update = time.time()
+                                        # Update Rich display with growing sentence
+                                        live_text.plain = f"💬 {live_sentence}"
+                                        live_display.update(live_text)
                             
-                        # Show live transcription periodically when recording
-                        if is_recording and frame_count % frames_per_chunk == 0 and len(all_frames) > frames_per_chunk:
-                            self._show_live_transcription(all_frames, transcriber, language)
-                        
-                        # Check if we should stop (only when recording)
-                        if is_recording and silent_chunks >= silence_chunks_needed:
-                            print(f"\n[VAD] Detected {silence_timeout}s silence - stopping")
-                            break
-                        
-                        # Check max duration
-                        if time.time() - start_time > max_duration:
-                            print(f"\n[TIME] Max duration reached - stopping")
-                            break
+                            # Check if we should stop (only when recording)
+                            if is_recording and silent_chunks >= silence_chunks_needed:
+                                live_text.plain = f"💬 {live_sentence}\n⏹️  Stopping after {silence_timeout}s silence"
+                                live_display.update(live_text)
+                                break
                             
-                        # Show progress
-                        duration = time.time() - start_time
-                        if is_recording:
-                            silence_duration = silent_chunks * 0.1  # Each chunk is roughly 0.1s
-                            silence_indicator = "🔴" if has_speech else "⚫"
-                            print(f"\r{silence_indicator} [{duration:.1f}s] Silence: {silence_duration:.1f}s", 
-                                  end="", flush=True)
-                        else:
-                            # Before recording starts
-                            print(f"\r⚫ [{duration:.1f}s] Waiting for speech...", 
-                                  end="", flush=True)
-                              
-                    except queue.Empty:
-                        continue
-                    except KeyboardInterrupt:
-                        print("\n[STOP] Recording stopped by user")
-                        break
+                            # Check max duration
+                            if time.time() - start_time > max_duration:
+                                live_text.plain = f"💬 {live_sentence}\n⏰ Max duration reached"
+                                live_display.update(live_text)
+                                break
+                                
+                            # Show pretty live progress
+                            duration = time.time() - start_time
+                            if is_recording:
+                                silence_duration = silent_chunks * 0.1  # Each chunk is roughly 0.1s
+                                
+                                # Rich display handles all formatting now
+                                
+                                # Update status in Rich display
+                                silence_duration = silent_chunks * 0.1
+                                status_simple = "🎤" if has_speech else f"⏸️ {silence_duration:.1f}s"
+                                if live_sentence:
+                                    live_text.plain = f"💬 {live_sentence}\n{status_simple} {duration:.1f}s"
+                                else:
+                                    live_text.plain = f"🎤 Recording... {duration:.1f}s"
+                                live_display.update(live_text)
+                            else:
+                                # Before recording starts
+                                live_text.plain = f"🎯 Waiting for speech... ({duration:.1f}s)"
+                                live_display.update(live_text)
+                                  
+                        except queue.Empty:
+                            continue
+                        except KeyboardInterrupt:
+                            live_text.plain = f"💬 {live_sentence}\n❌ Stopped by user"
+                            live_display.update(live_text)
+                            break
                         
         except Exception as e:
             return self._create_error_result(f"Live capture failed: {e}")
@@ -462,8 +518,13 @@ class VoiceCaptureProvider(BaseCaptureProvider):
         print("\n[FINAL] Processing complete audio for final transcription...")
         try:
             full_audio = np.concatenate(all_frames)
+            # Use detected session language for consistency, fallback to original language parameter
+            final_language = detected_session_language or language
+            if detected_session_language:
+                print(f"[LANG] Using detected session language: {detected_session_language}")
+            
             final_result = self._perform_final_transcription_from_array(
-                full_audio, samplerate, transcriber, language
+                full_audio, samplerate, transcriber, final_language
             )
             
             if not final_result:
@@ -662,18 +723,65 @@ class VoiceCaptureProvider(BaseCaptureProvider):
         except Exception as e:
             print(f"\r[LIVE] Transcription error: {e}")
     
-    def _show_live_transcription(
+    def _get_cumulative_transcription_with_language(
         self,
         all_frames: list,
         transcriber: VoiceTranscriber,
         language: Optional[str]
-    ) -> None:
-        """Show live transcription of recent audio for real-time feedback"""
+    ) -> Optional[tuple[str, str]]:
+        """Get transcription of ALL audio recorded so far for growing sentence, returning text and detected language"""
+        try:
+            if len(all_frames) < 5:  # Need at least 0.5s of audio
+                return None
+                
+            # Convert ALL frames to numpy array 
+            cumulative_audio = np.concatenate(all_frames)
+            temp_file = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+            temp_path = temp_file.name
+            temp_file.close()
+            
+            # Write all audio so far
+            sf.write(temp_path, cumulative_audio, 16000)
+            
+            # Transcribe everything recorded so far
+            result = transcriber.transcribe_audio(temp_path, language)
+            live_text = result["text"].strip()
+            detected_lang = result.get("language", "unknown")
+            
+            # Cleanup
+            Path(temp_path).unlink()
+            
+            if live_text and len(live_text) > 3:  # Only return meaningful text
+                return (live_text, detected_lang)
+            return None
+            
+        except Exception as e:
+            # Debug: uncomment this line to see live transcription errors
+            # print(f"\n[DEBUG] Cumulative transcription error: {e}")
+            return None
+
+    def _get_cumulative_transcription(
+        self,
+        all_frames: list,
+        transcriber: VoiceTranscriber,
+        language: Optional[str]
+    ) -> Optional[str]:
+        """Get transcription of ALL audio recorded so far for growing sentence"""
+        result = self._get_cumulative_transcription_with_language(all_frames, transcriber, language)
+        return result[0] if result else None
+
+    def _get_live_transcription(
+        self,
+        all_frames: list,
+        transcriber: VoiceTranscriber,
+        language: Optional[str]
+    ) -> Optional[str]:
+        """Get live transcription of recent audio for real-time feedback"""
         try:
             # Take last 2 seconds of audio (20 frames at 0.1s each)
             recent_frames = all_frames[-20:] if len(all_frames) >= 20 else all_frames
             if len(recent_frames) < 5:  # Need at least 0.5s of audio
-                return
+                return None
                 
             # Convert to numpy array and save temporarily
             recent_audio = np.concatenate(recent_frames)
@@ -688,16 +796,28 @@ class VoiceCaptureProvider(BaseCaptureProvider):
             result = transcriber.transcribe_audio(temp_path, language)
             live_text = result["text"].strip()
             
-            if live_text and len(live_text) > 3:  # Only show meaningful text
-                print(f"\n[LIVE] {live_text}")
-            
             # Cleanup
             Path(temp_path).unlink()
+            
+            if live_text and len(live_text) > 3:  # Only return meaningful text
+                return live_text
+            return None
             
         except Exception as e:
             # Debug: uncomment this line to see live transcription errors
             # print(f"\n[DEBUG] Live transcription error: {e}")
-            pass
+            return None
+    
+    def _show_live_transcription(
+        self,
+        all_frames: list,
+        transcriber: VoiceTranscriber,
+        language: Optional[str]
+    ) -> None:
+        """Legacy method - kept for compatibility with old code"""
+        live_text = self._get_live_transcription(all_frames, transcriber, language)
+        if live_text:
+            print(f"\n[LIVE] {live_text}")
     
     def _perform_final_transcription_from_array(
         self,

@@ -15,7 +15,8 @@ def test_gpu_compatible(audio_file):
     models_to_test = [
         "small",
         "medium", 
-        "large-v3-turbo"
+        "large-v3-turbo",
+        "large-v3"
     ]
     
     # Test different compute types for GPU
