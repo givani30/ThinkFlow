@@ -38,3 +38,19 @@ tasks/
 taskmaster/
 .jj
 whisper_playground/test_models/
+
+#audio files
+*.wav
+*.mp4
+*.mp3
+*.flac
+*.ogg
+*.m4a
+*.aac
+*.opus
+*.webm
+*.wma
+*.aiff
+*.m4b
+*.amr
+*.3gp

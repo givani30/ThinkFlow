@@ -1,0 +1,287 @@
+"""
+Integration tests for CLI capture commands.
+"""
+
+import pytest
+import tempfile
+import wave
+import numpy as np
+from unittest.mock import Mock, patch, MagicMock
+from pathlib import Path
+from typer.testing import CliRunner
+
+from src.thinkflow.cli import app
+
+
+class TestCLIIntegration:
+    """Test CLI integration with capture providers"""
+    
+    def setup_method(self):
+        """Set up test fixtures"""
+        self.runner = CliRunner()
+    
+    def test_cli_capture_text_success(self):
+        """Test successful text capture via CLI"""
+        with patch('src.thinkflow.cli.get_session') as mock_session, \
+             patch('src.thinkflow.cli.add_thought') as mock_add_thought:
+            
+            # Mock database operations
+            mock_session_obj = Mock()
+            mock_session_obj.__enter__ = Mock(return_value=mock_session_obj)
+            mock_session_obj.__exit__ = Mock(return_value=None)
+            mock_session.return_value.__next__.return_value = mock_session_obj
+            
+            mock_thought = Mock()
+            mock_thought.content = "Test thought"
+            mock_add_thought.return_value = mock_thought
+            
+            # Run CLI command
+            result = self.runner.invoke(app, ["capture", "Test thought"])
+            
+            assert result.exit_code == 0
+            assert "Thought captured: Test thought" in result.stdout
+            mock_add_thought.assert_called_once()
+    
+    def test_cli_capture_empty_text(self):
+        """Test text capture with empty content"""
+        result = self.runner.invoke(app, ["capture", ""])
+        
+        assert result.exit_code == 0
+        assert "Error: Content cannot be empty" in result.stdout
+    
+    def create_test_audio_file(self, duration: float = 1.0) -> str:
+        """Create a test audio file"""
+        temp_file = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+        temp_path = temp_file.name
+        temp_file.close()
+        
+        # Generate test audio
+        sample_rate = 16000
+        frames = int(duration * sample_rate)
+        audio_data = np.sin(2 * np.pi * 440 * np.linspace(0, duration, frames))
+        audio_data = (audio_data * 32767).astype(np.int16)
+        
+        # Write to WAV file
+        with wave.open(temp_path, 'wb') as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sample_rate)
+            wf.writeframes(audio_data.tobytes())
+        
+        return temp_path
+    
+    def test_cli_voice_file_success(self):
+        """Test successful voice file capture via CLI"""
+        audio_path = self.create_test_audio_file()
+        
+        try:
+            with patch('src.thinkflow.cli.get_session') as mock_session, \
+                 patch('src.thinkflow.cli.add_thought') as mock_add_thought, \
+                 patch('src.thinkflow.capture.voice.VoiceTranscriber') as mock_transcriber_class:
+                
+                # Mock database operations
+                mock_session_obj = Mock()
+                mock_session.return_value.__next__.return_value = mock_session_obj
+                
+                mock_thought = Mock()
+                mock_thought.content = "Transcribed text"
+                mock_add_thought.return_value = mock_thought
+                
+                # Mock transcriber
+                mock_transcriber = Mock()
+                mock_transcriber.transcribe_audio.return_value = {
+                    "text": "Transcribed text",
+                    "language": "en",
+                    "language_probability": 0.95,
+                    "duration": 1.0,
+                    "transcription_time": 0.1,
+                    "speed_ratio": 10.0,
+                    "model": "small",
+                    "device": "cpu"
+                }
+                mock_transcriber_class.return_value = mock_transcriber
+                
+                # Run CLI command
+                result = self.runner.invoke(app, ["voice-file", audio_path])
+                
+                assert result.exit_code == 0
+                assert "Audio file thought captured: Transcribed text" in result.stdout
+                assert "Language: en" in result.stdout
+                mock_add_thought.assert_called_once()
+                
+        finally:
+            Path(audio_path).unlink()
+    
+    def test_cli_voice_file_nonexistent(self):
+        """Test voice file capture with nonexistent file"""
+        result = self.runner.invoke(app, ["voice-file", "nonexistent.wav"])
+        
+        assert result.exit_code == 0
+        assert "Error:" in result.stdout
+    
+    def test_cli_voice_missing_dependencies(self):
+        """Test voice commands with missing dependencies"""
+        with patch('src.thinkflow.capture.voice.PYAUDIO_AVAILABLE', False):
+            result = self.runner.invoke(app, ["voice", "--max-duration", "10"])
+            
+            assert result.exit_code == 0
+            assert "Missing dependencies" in result.stdout
+            assert "uv add faster-whisper pyaudio" in result.stdout
+    
+    def test_cli_voice_file_options(self):
+        """Test voice file command with various options"""
+        audio_path = self.create_test_audio_file()
+        
+        try:
+            with patch('src.thinkflow.cli.get_session') as mock_session, \
+                 patch('src.thinkflow.cli.add_thought') as mock_add_thought, \
+                 patch('src.thinkflow.capture.voice.VoiceTranscriber') as mock_transcriber_class:
+                
+                # Mock setup
+                mock_session_obj = Mock()
+                mock_session.return_value.__next__.return_value = mock_session_obj
+                mock_thought = Mock()
+                mock_thought.content = "Dutch text"
+                mock_add_thought.return_value = mock_thought
+                
+                mock_transcriber = Mock()
+                mock_transcriber.transcribe_audio.return_value = {
+                    "text": "Dutch text",
+                    "language": "nl",
+                    "language_probability": 0.95,
+                    "duration": 1.0,
+                    "transcription_time": 0.1,
+                    "speed_ratio": 10.0,
+                    "model": "small",
+                    "device": "cpu"
+                }
+                mock_transcriber_class.return_value = mock_transcriber
+                
+                # Test with language and force-cpu options
+                result = self.runner.invoke(app, [
+                    "voice-file", 
+                    audio_path,
+                    "--language", "nl",
+                    "--force-cpu"
+                ])
+                
+                assert result.exit_code == 0
+                assert "Language: nl" in result.stdout
+                
+        finally:
+            Path(audio_path).unlink()
+    
+    def test_cli_help_commands(self):
+        """Test CLI help for various commands"""
+        # Test main help
+        result = self.runner.invoke(app, ["--help"])
+        assert result.exit_code == 0
+        assert "capture" in result.stdout
+        assert "voice" in result.stdout
+        
+        # Test capture command help
+        result = self.runner.invoke(app, ["capture", "--help"])
+        assert result.exit_code == 0
+        assert "Capture a thought as text" in result.stdout
+        
+        # Test voice command help
+        result = self.runner.invoke(app, ["voice", "--help"])
+        assert result.exit_code == 0
+        assert "Capture a thought from voice recording" in result.stdout
+        
+        # Test voice-file command help
+        result = self.runner.invoke(app, ["voice-file", "--help"])
+        assert result.exit_code == 0
+        assert "Capture a thought from an audio file" in result.stdout
+    
+    def test_cli_live_command_help(self):
+        """Test live command help and options"""
+        result = self.runner.invoke(app, ["live", "--help"])
+        assert result.exit_code == 0
+        assert "Live voice capture" in result.stdout
+        assert "silence-timeout" in result.stdout
+        assert "chunk-duration" in result.stdout
+        assert "max-duration" in result.stdout
+
+
+class TestCLIEdgeCases:
+    """Test CLI edge cases and error handling"""
+    
+    def setup_method(self):
+        """Set up test fixtures"""
+        self.runner = CliRunner()
+    
+    def test_cli_no_command(self):
+        """Test CLI with no command shows help"""
+        result = self.runner.invoke(app, [])
+        assert result.exit_code == 0
+        assert "Usage:" in result.stdout
+    
+    def test_cli_invalid_command(self):
+        """Test CLI with invalid command"""
+        result = self.runner.invoke(app, ["invalid-command"])
+        assert result.exit_code != 0
+    
+    def test_cli_capture_special_characters(self):
+        """Test text capture with special characters"""
+        with patch('src.thinkflow.cli.get_session') as mock_session, \
+             patch('src.thinkflow.cli.add_thought') as mock_add_thought:
+            
+            mock_session_obj = Mock()
+            mock_session.return_value.__next__.return_value = mock_session_obj
+            
+            mock_thought = Mock()
+            special_text = "Test with émojis 🎤 and spëcial chars àáâã"
+            mock_thought.content = special_text
+            mock_add_thought.return_value = mock_thought
+            
+            result = self.runner.invoke(app, ["capture", special_text])
+            
+            assert result.exit_code == 0
+            mock_add_thought.assert_called_once()
+    
+    def test_cli_database_error_handling(self):
+        """Test CLI handling of database errors"""
+        with patch('src.thinkflow.cli.get_session') as mock_session:
+            mock_session.side_effect = Exception("Database connection failed")
+            
+            result = self.runner.invoke(app, ["capture", "Test"])
+            
+            # CLI should handle the exception gracefully
+            assert result.exit_code != 0 or "Error" in result.stdout or "Exception" in result.stdout
+
+
+@pytest.mark.integration
+class TestCLIFullWorkflow:
+    """Full workflow integration tests"""
+    
+    def setup_method(self):
+        """Set up test fixtures"""
+        self.runner = CliRunner()
+    
+    def test_complete_text_workflow(self):
+        """Test complete text capture workflow"""
+        with patch('src.thinkflow.cli.get_session') as mock_session, \
+             patch('src.thinkflow.cli.add_thought') as mock_add_thought:
+            
+            # Mock successful database operations
+            mock_session_obj = Mock()
+            mock_session.return_value.__next__.return_value = mock_session_obj
+            
+            mock_thought = Mock()
+            mock_thought.content = "Complete workflow test"
+            mock_thought.id = "test-id-123"
+            mock_add_thought.return_value = mock_thought
+            
+            # Run command
+            result = self.runner.invoke(app, ["capture", "Complete workflow test"])
+            
+            # Verify success
+            assert result.exit_code == 0
+            assert "Thought captured: Complete workflow test" in result.stdout
+            
+            # Verify database interaction
+            mock_add_thought.assert_called_once()
+            captured_thought = mock_add_thought.call_args[0][1]
+            assert captured_thought.content == "Complete workflow test"
+            assert captured_thought.source == "text"

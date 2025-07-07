@@ -6,7 +6,6 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "faster-whisper>=1.1.1",
-    "openai-whisper>=20250625",
     "rich>=14.0.0",
     "sounddevice>=0.5.2",
     "sqlmodel>=0.0.24",
@@ -14,6 +13,10 @@ dependencies = [
     "torch",
     "torchvision",
     "torchaudio",
+    "pyaudio>=0.2.14",
+    "pygame>=2.6.1",
+    "fastapi>=0.116.0",
+    "numpy>=2.1.2",
 ]
 
 [project.scripts]
@@ -22,3 +25,9 @@ thinkflow = "thinkflow.cli:app"
 [tool.uv]
 package=true
 extra-index-url = ["https://download.pytorch.org/whl/cu118"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4.1",
+    "pytest-mock>=3.14.1",
+]
