@@ -1,0 +1,271 @@
+# ThinkFlow PRD v2.0 - AI-Powered Thought Capture System
+
+## Executive Summary
+
+**Problem**: As a double MSc student in thesis period, spontaneous thoughts about research, projects, and technical solutions are frequently lost due to inconvenient timing and lack of frictionless capture tools.
+
+**Solution**: ThinkFlow is a personal AI-powered thought capture system that eliminates activation inertia through voice/text capture with optional instant AI assistance, seamlessly integrated into the Hyprland workflow.
+
+**Value Proposition**: Transform random thoughts into captured knowledge with instant AI responses, creating a personal research assistant that builds a searchable knowledge base over time.
+
+---
+
+## Product Vision
+
+### Mission Statement
+Enable seamless capture and enhancement of spontaneous thoughts during deep work, creating a personal AI-powered knowledge companion that prevents idea loss and provides instant expert assistance.
+
+### Core Principles
+- **Zero friction**: `SUPER+N` → speak/type → instant capture
+- **Multilingual native**: Dutch/English code-switching support
+- **AI-enhanced**: Optional instant responses to questions
+- **Privacy-first**: Local processing with optional cloud AI
+- **Integration-focused**: Works with existing tools (Obsidian, Hyprland)
+
+---
+
+## Target User
+
+### Primary User Profile
+- **Role**: Double MSc student (Quantitative Finance + Systems & Control)
+- **Context**: Thesis period with high cognitive load
+- **Technical Level**: Intermediate to advanced (Python, MATLAB, R)
+- **Workflow**: CLI-first, Hyprland window manager, Obsidian knowledge management
+- **Pain Points**: Thought loss during deep work, language switching friction, research question delays
+
+### User Journey
+```
+Spontaneous Thought/Question → SUPER+N → Voice/Text Capture → 
+Optional AI Response → Saved Knowledge → Weekly Review → 
+Obsidian Integration → Long-term Knowledge Building
+```
+
+---
+
+## Feature Specification
+
+### Phase 1: Core Capture + AI Integration (3 hours)
+
+#### F1.1: Voice Capture System
+**Description**: High-accuracy multilingual voice capture using Whisper
+- **Input**: Voice recording via microphone
+- **Processing**: Dynamic model selection (large-v3 on eGPU, medium on CPU)
+- **Languages**: Dutch/English with accent handling
+- **Output**: Transcribed text with timestamps
+- **Performance**: 1-3 seconds on GPU, 10-20 seconds on CPU
+- **Fallback**: CPU → basic speech recognition → text input
+
+#### F1.2: Text Capture System  
+**Description**: Quick text input for situations where voice isn't suitable
+- **Input**: Command-line text entry
+- **Processing**: Immediate save to database
+- **Output**: Timestamped text storage
+- **Performance**: Instant
+
+#### F1.3: AI Integration System
+**Description**: Optional AI responses to captured thoughts/questions
+- **Trigger**: Post-capture prompt "Get AI response? [y/N]"
+- **Providers**: OpenAI (GPT-4o-mini), Anthropic (Claude), future Ollama support
+- **Workflow**: Question → LLM → Response display → Optional save
+- **Linking**: AI responses linked to original thoughts via parent_id
+- **Cost**: ~$0.001-0.003 per query
+- **Fallback**: Graceful degradation if API unavailable
+
+#### F1.4: Data Storage
+**Description**: Local SQLite database with sync-ready architecture
+```sql
+thoughts(
+    id TEXT PRIMARY KEY,           -- UUID with device prefix
+    content TEXT NOT NULL,
+    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+    source TEXT NOT NULL,          -- 'voice', 'text', 'ai_response'
+    parent_id TEXT,                -- Links AI responses to questions
+    device TEXT DEFAULT 'desktop'
+)
+```
+
+#### F1.5: Retrieval Commands
+**Description**: Quick access to captured thoughts and Q&A pairs
+- **Recent**: `thinkflow list` - Last 20 entries
+- **Search**: `thinkflow search "keyword"` - Content search
+- **Daily**: `thinkflow today` - Today's captures
+- **Format**: Rich terminal output with Q&A pair grouping
+
+#### F1.6: Obsidian Export
+**Description**: Weekly export to Obsidian vault for knowledge processing
+- **Target**: `~/obsidian-vault/00-Inbox/ThinkFlow-Export-YYYY-MM-DD.md`
+- **Format**: Markdown with grouped Q&A pairs and individual thoughts
+- **Structure**: Timestamped entries ready for manual categorization
+- **Integration**: Fits existing weekly review workflow
+
+#### F1.7: Hyprland Integration
+**Description**: Floating scratchpad for seamless workflow integration
+- **Trigger**: `SUPER+N` keybinding
+- **Interface**: Small floating terminal (70% x 25%)
+- **Workflow**: Capture → Process → Save → Auto-close
+- **Performance**: <10 seconds total interaction time
+- **Return**: Seamless return to previous workflow state
+
+### Non-Functional Requirements
+
+#### Performance
+- **Voice transcription**: <3 seconds on GPU, <20 seconds on CPU
+- **AI responses**: <5 seconds for typical queries
+- **Database operations**: <100ms for all CRUD operations
+- **Startup time**: <2 seconds for CLI launch
+
+#### Reliability
+- **Uptime**: 99.9% availability for local capture
+- **Data integrity**: SQLite ACID compliance, automatic corruption recovery
+- **Graceful degradation**: Multiple fallback levels for all components
+- **Error handling**: Clear user feedback for all failure modes
+
+#### Usability
+- **Learning curve**: <5 minutes to basic proficiency
+- **Accessibility**: Keyboard-only operation, screen reader compatibility
+- **Multilingual**: Seamless Dutch/English switching
+- **Consistency**: Uniform command patterns and output formats
+
+#### Security & Privacy
+- **Local-first**: All voice processing on local hardware when possible
+- **API keys**: Secure environment variable storage
+- **Data retention**: User-controlled retention policies
+- **Backup**: Local backup capabilities, no cloud dependency
+
+---
+
+## Technical Architecture
+
+### System Components
+```
+┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
+│   Hyprland      │    │   ThinkFlow      │    │   Obsidian      │
+│   (SUPER+N)     │───▶│   CLI System     │───▶│   Knowledge     │
+│                 │    │                  │    │   Management    │
+└─────────────────┘    └──────────────────┘    └─────────────────┘
+                              │
+                       ┌──────┴──────┐
+                       │             │
+                  ┌────▼────┐   ┌────▼────┐
+                  │ Whisper │   │   LLM   │
+                  │ (Local) │   │  APIs   │
+                  └─────────┘   └─────────┘
+```
+
+### Technology Stack
+- **Core**: Python 3.9+, SQLite, Click (CLI framework)
+- **Voice**: OpenAI Whisper (GPU accelerated)
+- **AI**: OpenAI API, Anthropic API, future Ollama
+- **UI**: Rich (terminal formatting), native terminal
+- **Integration**: Hyprland window rules, shell scripts
+
+### Hardware Requirements
+- **Minimum**: CPU-only system with 4GB RAM
+- **Recommended**: NVIDIA GPU (1070Ti or better) with 8GB VRAM
+- **Storage**: 2GB for models and data
+- **Network**: Internet for AI APIs (optional)
+
+---
+
+## Success Metrics
+
+### Adoption Metrics
+- **Daily usage**: >1 capture per day within first week
+- **Retention**: Continued use for >4 weeks
+- **Feature adoption**: AI queries used in >30% of captures
+
+### Value Metrics
+- **Thought retention**: Subjective improvement in idea capture
+- **Knowledge building**: >50 Q&A pairs within first month
+- **Workflow integration**: <10 second average capture time
+- **Export utilization**: Weekly Obsidian exports processed
+
+### Technical Metrics
+- **Reliability**: <1% failed captures
+- **Performance**: 95% of captures complete within SLA times
+- **Accuracy**: >95% voice transcription accuracy for Dutch/English
+
+---
+
+## Phase 2 Roadmap (Future)
+
+### Priority 1: Mobile Extension (Phase 1.5)
+- **Mobile PWA**: Voice capture on S25 Ultra with local Whisper
+- **Sync system**: Bi-directional sync with home server
+- **Timeline**: 1-2 weeks after Phase 1 validation
+
+### Priority 2: Enhanced Intelligence
+- **Smart categorization**: Automatic tagging during capture
+- **Improved search**: Semantic search across Q&A pairs
+- **Timeline**: 2-3 weeks after mobile deployment
+
+### Priority 3: Integration Expansion  
+- **GitHub integration**: Convert thoughts to issues/repos
+- **Calendar integration**: Context-aware suggestions
+- **Timeline**: Based on usage patterns and demand
+
+---
+
+## Risk Assessment
+
+### Technical Risks
+| Risk | Probability | Impact | Mitigation |
+|------|-------------|--------|------------|
+| Whisper setup complexity | Medium | High | Comprehensive docs, fallback options |
+| LLM API rate limits | Low | Medium | Built-in retry logic, local fallback |
+| GPU compatibility issues | Medium | Medium | CPU fallback, clear diagnostics |
+| Database corruption | Low | High | Regular backups, corruption recovery |
+
+### Product Risks
+| Risk | Probability | Impact | Mitigation |
+|------|-------------|--------|------------|
+| Low adoption (not used daily) | Medium | High | Focus on friction reduction, real value |
+| Feature creep during development | High | Medium | Strict 3-hour timeline, clear scope |
+| AI responses not valuable | Low | Medium | Quality LLM selection, user control |
+| Workflow disruption | Medium | High | Extensive integration testing |
+
+### Mitigation Strategies
+- **Iterative development**: 3-hour MVP with validation checkpoints
+- **Multiple fallbacks**: Every component has graceful degradation
+- **User control**: Optional features, clear configuration
+- **Documentation**: Comprehensive setup and troubleshooting guides
+
+---
+
+## Development Timeline
+
+### Phase 1 Implementation (3 hours)
+- **Hour 1**: Core capture system (voice/text + database)
+- **Hour 2**: Whisper integration with dynamic model selection
+- **Hour 3**: LLM integration + Obsidian export + Hyprland setup
+
+### Validation Period (1 week)
+- **Daily usage testing**: Real workflow integration
+- **Performance optimization**: Bottleneck identification and fixes
+- **User experience refinement**: Command improvements, error handling
+
+### Decision Point (After 1 week)
+- **Continue to Phase 1.5**: If daily usage established and valuable
+- **Iterate on Phase 1**: If issues identified that need resolution
+- **Pause/Pivot**: If fundamental assumptions proven wrong
+
+---
+
+## Success Criteria
+
+### Minimum Viable Success (After 1 week)
+- [ ] System used for actual thought capture daily
+- [ ] Voice transcription accuracy acceptable for Dutch/English
+- [ ] AI responses provide genuine value >50% of the time
+- [ ] Hyprland integration feels seamless
+- [ ] No major technical blockers or crashes
+
+### Full Success (After 1 month)
+- [ ] System becomes integral to daily workflow
+- [ ] Exported Q&A pairs used in thesis/project work
+- [ ] Noticeable improvement in idea retention
+- [ ] AI responses have improved research efficiency
+- [ ] User actively wants Phase 2 features
+
+### Definition of Done
+ThinkFlow successfully transforms from "thought capture tool" to "AI-powered thinking companion" that materially improves thesis workflow and knowledge building processes.
