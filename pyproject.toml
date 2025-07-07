@@ -10,14 +10,15 @@ dependencies = [
     "sounddevice>=0.5.2",
     "sqlmodel>=0.0.24",
     "typer>=0.16.0",
-    "torch",
-    "torchvision",
-    "torchaudio",
+    # "torch",
+    # "torchvision",
+    # "torchaudio",
     "pyaudio>=0.2.14",
     "pygame>=2.6.1",
     "fastapi>=0.116.0",
     "numpy>=2.1.2",
     "soundfile>=0.13.1",
+    "pynvml>=11.5.0",
 ]
 
 [project.scripts]
