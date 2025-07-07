@@ -19,6 +19,15 @@ except ImportError:
     PYAUDIO_AVAILABLE = False
     pyaudio = None
 
+try:
+    import sounddevice as sd
+    import soundfile as sf
+    SOUNDDEVICE_AVAILABLE = True
+except ImportError:
+    SOUNDDEVICE_AVAILABLE = False
+    sd = None
+    sf = None
+
 # Note: We use faster-whisper's built-in VAD (Silero VAD) instead of webrtcvad
 
 import wave
@@ -57,6 +66,9 @@ class VoiceCaptureProvider(BaseCaptureProvider):
                 "PyAudio is not installed. "
                 "Install with: uv add pyaudio"
             )
+        
+        if not SOUNDDEVICE_AVAILABLE:
+            print("[WARNING] sounddevice not available - live capture will use fallback mode")
         
         # faster-whisper includes Silero VAD - no additional dependencies needed
     
@@ -324,17 +336,13 @@ class VoiceCaptureProvider(BaseCaptureProvider):
         """
         Live voice capture with real-time transcription and VAD-based stopping.
         
-        Workflow:
-        1. Start recording to continuous buffer
-        2. Transcribe recent audio chunks for live feedback
-        3. Detect end of speech with VAD
-        4. Final high-accuracy transcription on complete audio
-        5. User confirmation before saving
+        Uses sounddevice for non-blocking audio capture with callback-based approach
+        for smooth real-time processing.
         
         Args:
             max_duration: Maximum recording duration in seconds
             silence_timeout: Seconds of silence before stopping
-            chunk_duration: Duration of chunks for live transcription
+            chunk_duration: Duration of chunks for live transcription  
             language: Language code for transcription (None for auto-detect)
             parent_id: Optional parent thought ID
             device: Device identifier
@@ -343,14 +351,186 @@ class VoiceCaptureProvider(BaseCaptureProvider):
         Returns:
             CaptureResult containing the final transcribed thought
         """
+        if not SOUNDDEVICE_AVAILABLE:
+            print("[WARNING] Using fallback mode - live capture may be less responsive")
+            return self._capture_live_fallback(max_duration, silence_timeout, chunk_duration, 
+                                             language, parent_id, device, on_live_text)
+            
         print("🎤 [MIC] Starting live voice capture...")
+        
+        # Set up audio parameters
+        samplerate = 16000  # Whisper requires 16kHz
+        channels = 1
+        q = queue.Queue()
+        all_frames = []
+        silent_chunks = 0
+        is_recording = False
+        silence_threshold = 5.0  # Threshold for RMS energy (will tune based on debug output)
+        # Calculate chunks needed based on actual audio callback rate (~10 fps)
+        silence_chunks_needed = int(silence_timeout * 10)  # Roughly 10 chunks per second
+        transcriber = self._get_transcriber()
+        start_time = time.time()
+        
+        def callback(indata, frames, time, status):
+            """Audio callback - runs in separate thread"""
+            if status:
+                print(f"[red]Audio Error:[/red] {status}")
+            q.put(indata.copy())
+        
+        print("[LIVE] Listening... (speak now)")
+        print(f"[INFO] Will auto-stop after {silence_timeout}s of silence")
+        
+        try:
+            # Use fixed blocksize for consistent timing
+            blocksize = int(samplerate * 0.1)  # 0.1 second blocks = 1600 samples
+            with sd.InputStream(samplerate=samplerate, channels=channels, 
+                              callback=callback, blocksize=blocksize):
+                frames_per_chunk = int(chunk_duration / 0.1)  # chunks per live transcription
+                frame_count = 0
+                
+                while True:
+                    try:
+                        frame = q.get(timeout=0.1)
+                        frame_count += 1
+                        
+                        # Improved RMS-based VAD with debugging
+                        # Convert to float and calculate RMS energy
+                        audio_data = frame.astype(np.float32).flatten()
+                        rms_energy = np.sqrt(np.mean(audio_data ** 2)) * 1000  # Scale up for easier thresholds
+                        has_speech = rms_energy > silence_threshold
+                        
+                        # Optional debug: uncomment to see RMS levels
+                        # if frame_count % 10 == 0:  # Every second
+                        #     print(f"\n[DEBUG] RMS: {rms_energy:.2f}, Threshold: {silence_threshold}, Speech: {has_speech}")
+                        #     print(f"[DEBUG] silent_chunks: {silent_chunks}, needed: {silence_chunks_needed}")
+                        #     print("", end="")
+                        
+                        if has_speech:
+                            if not is_recording:
+                                is_recording = True
+                                print("\n[LIVE] Speech detected, recording...")
+                            all_frames.append(frame)
+                            silent_chunks = 0
+                        else:
+                            # Always append frames when recording (for natural pauses)
+                            if is_recording:
+                                all_frames.append(frame)
+                                silent_chunks += 1
+                            else:
+                                # Not recording yet, don't count silence
+                                pass
+                            
+                        # Show live transcription periodically when recording
+                        if is_recording and frame_count % frames_per_chunk == 0 and len(all_frames) > frames_per_chunk:
+                            self._show_live_transcription(all_frames, transcriber, language)
+                        
+                        # Check if we should stop (only when recording)
+                        if is_recording and silent_chunks >= silence_chunks_needed:
+                            print(f"\n[VAD] Detected {silence_timeout}s silence - stopping")
+                            break
+                        
+                        # Check max duration
+                        if time.time() - start_time > max_duration:
+                            print(f"\n[TIME] Max duration reached - stopping")
+                            break
+                            
+                        # Show progress
+                        duration = time.time() - start_time
+                        if is_recording:
+                            silence_duration = silent_chunks * 0.1  # Each chunk is roughly 0.1s
+                            silence_indicator = "🔴" if has_speech else "⚫"
+                            print(f"\r{silence_indicator} [{duration:.1f}s] Silence: {silence_duration:.1f}s", 
+                                  end="", flush=True)
+                        else:
+                            # Before recording starts
+                            print(f"\r⚫ [{duration:.1f}s] Waiting for speech...", 
+                                  end="", flush=True)
+                              
+                    except queue.Empty:
+                        continue
+                    except KeyboardInterrupt:
+                        print("\n[STOP] Recording stopped by user")
+                        break
+                        
+        except Exception as e:
+            return self._create_error_result(f"Live capture failed: {e}")
+        
+        if not all_frames:
+            return self._create_error_result("No speech detected")
+        
+        # Final transcription on complete audio
+        print("\n[FINAL] Processing complete audio for final transcription...")
+        try:
+            full_audio = np.concatenate(all_frames)
+            final_result = self._perform_final_transcription_from_array(
+                full_audio, samplerate, transcriber, language
+            )
+            
+            if not final_result:
+                return self._create_error_result("Final transcription failed")
+                
+            final_text, transcription_metadata = final_result
+            
+            # User confirmation
+            confirmed_text = self._get_user_confirmation(final_text)
+            
+            if not confirmed_text:
+                return self._create_error_result("User cancelled capture")
+            
+            # Create final thought
+            thought = self._create_thought(
+                content=confirmed_text,
+                parent_id=parent_id,
+                device=device
+            )
+            
+            # Create metadata
+            total_time = time.time() - start_time
+            metadata = {
+                "capture_method": "live_voice_sounddevice",
+                "total_recording_time": total_time,
+                "audio_frames_captured": len(all_frames),
+                "final_transcription_time": transcription_metadata.get("transcription_time", 0),
+                "speed_ratio": transcription_metadata.get("speed_ratio", 0),
+                "detected_language": transcription_metadata.get("language", "unknown"),
+                "language_confidence": transcription_metadata.get("language_probability", 0),
+                "model_used": transcription_metadata.get("model", "unknown"),
+                "device_used": transcription_metadata.get("device", "unknown"),
+                "vad_method": "volume_based_realtime",
+                "silence_timeout_used": silence_timeout,
+                "final_text_confirmed": confirmed_text != final_text
+            }
+            
+            print(f"[SUCCESS] Live thought captured: {confirmed_text}")
+            print(f"[Language: {transcription_metadata.get('language', 'unknown')} "
+                  f"({transcription_metadata.get('language_probability', 0):.3f})]")
+            print(f"[Total time: {total_time:.1f}s, Speed: {transcription_metadata.get('speed_ratio', 0):.1f}x real-time]")
+            
+            return self._create_success_result(thought, metadata)
+            
+        except Exception as e:
+            return self._create_error_result(f"Final processing failed: {e}")
+    
+    def _capture_live_fallback(
+        self,
+        max_duration: float,
+        silence_timeout: float, 
+        chunk_duration: float,
+        language: Optional[str],
+        parent_id: Optional[str],
+        device: str,
+        on_live_text: Optional[Callable[[str], None]]
+    ) -> CaptureResult:
+        """Fallback live capture using PyAudio when sounddevice unavailable"""
+        print("[FALLBACK] Using PyAudio-based live capture")
         
         try:
             audio = pyaudio.PyAudio()
         except Exception as e:
             return self._create_error_result(f"Audio initialization failed: {e}")
         
-        # Audio stream setup
+        # This is a simplified version of the original implementation
+        # that focuses on basic functionality rather than advanced live features
         try:
             stream = audio.open(
                 format=self.FORMAT,
@@ -359,132 +539,81 @@ class VoiceCaptureProvider(BaseCaptureProvider):
                 input=True,
                 frames_per_buffer=self.CHUNK
             )
-        except Exception as e:
-            audio.terminate()
-            return self._create_error_result(f"Audio stream failed: {e}")
-        
-        # Use simple volume-based VAD for real-time detection
-        # faster-whisper's VAD will be used during transcription
-        
-        # Recording state
-        audio_buffer = collections.deque(maxlen=int(max_duration * self.RATE / self.CHUNK))
-        chunk_frames = int(chunk_duration * self.RATE / self.CHUNK)
-        live_transcriber = self._get_transcriber()
-        
-        recording = True
-        start_time = time.time()
-        last_speech_time = start_time
-        frame_count = 0
-        last_live_transcription = ""
-        
-        print("[LIVE] Listening... (speak now)")
-        print("[INFO] Will auto-stop after {:.1f}s of silence".format(silence_timeout))
-        
-        try:
+            
+            print("[LIVE] Recording... Press ENTER to stop")
+            frames = []
+            recording = True
+            
+            def stop_recording():
+                nonlocal recording
+                input()
+                recording = False
+                
+            stop_thread = threading.Thread(target=stop_recording)
+            stop_thread.daemon = True
+            stop_thread.start()
+            
             while recording:
-                # Read audio chunk
                 try:
                     data = stream.read(self.CHUNK, exception_on_overflow=False)
-                    audio_buffer.append(data)
-                    frame_count += 1
+                    frames.append(data)
                 except Exception as e:
                     print(f"[ERROR] Audio read failed: {e}")
                     break
-                
-                # Check for speech activity
-                current_time = time.time()
-                is_speech = self._detect_speech(data)
-                
-                if is_speech:
-                    last_speech_time = current_time
-                
-                # Check silence timeout
-                silence_duration = current_time - last_speech_time
-                if silence_duration > silence_timeout and frame_count > chunk_frames:
-                    print(f"\n[VAD] Detected {silence_duration:.1f}s silence - stopping")
-                    recording = False
-                    break
-                
-                # Check max duration
-                if current_time - start_time > max_duration:
-                    print(f"\n[TIME] Max duration reached - stopping")
-                    recording = False
-                    break
-                
-                # Live transcription every chunk_duration
-                if frame_count % chunk_frames == 0 and len(audio_buffer) >= chunk_frames:
-                    self._perform_live_transcription(
-                        audio_buffer, 
-                        chunk_frames,
-                        live_transcriber,
-                        language,
-                        on_live_text
-                    )
-                
-                # Show progress
-                duration = current_time - start_time
-                silence_indicator = "🔴" if is_speech else "⚫"
-                print(f"\r{silence_indicator} [{duration:.1f}s] Silence: {silence_duration:.1f}s", 
-                      end="", flush=True)
-                
-        except KeyboardInterrupt:
-            print("\n[STOP] Recording stopped by user")
-            recording = False
-        
-        finally:
+            
             stream.stop_stream()
             stream.close()
             audio.terminate()
-        
-        # Check if we have enough audio
-        if len(audio_buffer) < chunk_frames // 2:
-            return self._create_error_result("Recording too short - no speech detected")
-        
-        # Step 4: High-accuracy final transcription
-        print("\n[FINAL] Processing complete audio for final transcription...")
-        final_result = self._perform_final_transcription(
-            audio_buffer, 
-            live_transcriber, 
-            language
-        )
-        
-        if not final_result:
-            return self._create_error_result("Final transcription failed")
-        
-        final_text, transcription_metadata = final_result
-        
-        # Step 5: User confirmation
-        confirmed_text = self._get_user_confirmation(final_text)
-        
-        if not confirmed_text:
-            return self._create_error_result("User cancelled capture")
-        
-        # Create final thought
-        thought = self._create_thought(
-            content=confirmed_text,
-            parent_id=parent_id,
-            device=device
-        )
-        
-        # Create comprehensive metadata
-        total_time = time.time() - start_time
-        metadata = {
-            "capture_method": "live_voice",
-            "total_recording_time": total_time,
-            "audio_buffer_size": len(audio_buffer),
-            "final_transcription_time": transcription_metadata.get("transcription_time", 0),
-            "speed_ratio": transcription_metadata.get("speed_ratio", 0),
-            "detected_language": transcription_metadata.get("language", "unknown"),
-            "language_confidence": transcription_metadata.get("language_probability", 0),
-            "model_used": transcription_metadata.get("model", "unknown"),
-            "device_used": transcription_metadata.get("device", "unknown"),
-            "vad_method": "volume_based_realtime_plus_silero_final",
-            "silence_timeout_used": silence_timeout,
-            "final_text_confirmed": confirmed_text != final_text
-        }
-        
-        print(f"[SUCCESS] Thought captured with live workflow!")
-        return self._create_success_result(thought, metadata)
+            
+            if not frames:
+                return self._create_error_result("No audio recorded")
+            
+            # Save and transcribe
+            temp_file = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+            temp_path = temp_file.name
+            temp_file.close()
+            
+            with wave.open(temp_path, 'wb') as wf:
+                wf.setnchannels(self.CHANNELS)
+                wf.setsampwidth(audio.get_sample_size(self.FORMAT))
+                wf.setframerate(self.RATE)
+                wf.writeframes(b''.join(frames))
+            
+            transcriber = self._get_transcriber()
+            result = transcriber.transcribe_audio(temp_path, language)
+            
+            Path(temp_path).unlink()  # Cleanup
+            
+            if not result["text"].strip():
+                return self._create_error_result("No speech detected")
+            
+            # User confirmation
+            confirmed_text = self._get_user_confirmation(result["text"])
+            if not confirmed_text:
+                return self._create_error_result("User cancelled capture")
+            
+            thought = self._create_thought(
+                content=confirmed_text,
+                parent_id=parent_id,
+                device=device
+            )
+            
+            metadata = {
+                "capture_method": "live_voice_fallback",
+                "detected_language": result.get("language", "unknown"),
+                "language_confidence": result.get("language_probability", 0),
+                "model_used": result.get("model", "unknown")
+            }
+            
+            return self._create_success_result(thought, metadata)
+            
+        except Exception as e:
+            return self._create_error_result(f"Fallback capture failed: {e}")
+        finally:
+            try:
+                audio.terminate()
+            except:
+                pass
     
     def _detect_speech(self, audio_data: bytes) -> bool:
         """Simple volume-based speech detection for real-time VAD"""
@@ -532,6 +661,72 @@ class VoiceCaptureProvider(BaseCaptureProvider):
             
         except Exception as e:
             print(f"\r[LIVE] Transcription error: {e}")
+    
+    def _show_live_transcription(
+        self,
+        all_frames: list,
+        transcriber: VoiceTranscriber,
+        language: Optional[str]
+    ) -> None:
+        """Show live transcription of recent audio for real-time feedback"""
+        try:
+            # Take last 2 seconds of audio (20 frames at 0.1s each)
+            recent_frames = all_frames[-20:] if len(all_frames) >= 20 else all_frames
+            if len(recent_frames) < 5:  # Need at least 0.5s of audio
+                return
+                
+            # Convert to numpy array and save temporarily
+            recent_audio = np.concatenate(recent_frames)
+            temp_file = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+            temp_path = temp_file.name
+            temp_file.close()
+            
+            # Write recent audio
+            sf.write(temp_path, recent_audio, 16000)
+            
+            # Quick transcription with error handling
+            result = transcriber.transcribe_audio(temp_path, language)
+            live_text = result["text"].strip()
+            
+            if live_text and len(live_text) > 3:  # Only show meaningful text
+                print(f"\n[LIVE] {live_text}")
+            
+            # Cleanup
+            Path(temp_path).unlink()
+            
+        except Exception as e:
+            # Debug: uncomment this line to see live transcription errors
+            # print(f"\n[DEBUG] Live transcription error: {e}")
+            pass
+    
+    def _perform_final_transcription_from_array(
+        self,
+        audio_array: np.ndarray,
+        samplerate: int,
+        transcriber: VoiceTranscriber,
+        language: Optional[str]
+    ) -> Optional[tuple[str, Dict[str, Any]]]:
+        """Perform final transcription on audio numpy array"""
+        try:
+            # Save audio array to temporary file
+            temp_file = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+            temp_path = temp_file.name
+            temp_file.close()
+            
+            # Write audio using soundfile
+            sf.write(temp_path, audio_array, samplerate)
+            
+            # Final transcription
+            result = transcriber.transcribe_audio(temp_path, language)
+            
+            # Cleanup
+            Path(temp_path).unlink()
+            
+            return result["text"].strip(), result
+            
+        except Exception as e:
+            print(f"[ERROR] Final transcription failed: {e}")
+            return None
     
     def _perform_final_transcription(
         self, 

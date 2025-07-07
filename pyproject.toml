@@ -17,6 +17,7 @@ dependencies = [
     "pygame>=2.6.1",
     "fastapi>=0.116.0",
     "numpy>=2.1.2",
+    "soundfile>=0.13.1",
 ]
 
 [project.scripts]
