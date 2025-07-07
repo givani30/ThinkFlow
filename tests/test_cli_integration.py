@@ -26,7 +26,7 @@ class TestCLIIntegration:
              patch('src.thinkflow.cli.add_thought') as mock_add_thought:
             
             # Mock database operations
-            mock_session_obj = Mock()
+            mock_session_obj = MagicMock()
             mock_session_obj.__enter__ = Mock(return_value=mock_session_obj)
             mock_session_obj.__exit__ = Mock(return_value=None)
             mock_session.return_value.__next__.return_value = mock_session_obj
@@ -80,7 +80,9 @@ class TestCLIIntegration:
                  patch('src.thinkflow.capture.voice.VoiceTranscriber') as mock_transcriber_class:
                 
                 # Mock database operations
-                mock_session_obj = Mock()
+                mock_session_obj = MagicMock()
+                mock_session_obj.__enter__ = Mock(return_value=mock_session_obj)
+                mock_session_obj.__exit__ = Mock(return_value=None)
                 mock_session.return_value.__next__.return_value = mock_session_obj
                 
                 mock_thought = Mock()
@@ -138,7 +140,9 @@ class TestCLIIntegration:
                  patch('src.thinkflow.capture.voice.VoiceTranscriber') as mock_transcriber_class:
                 
                 # Mock setup
-                mock_session_obj = Mock()
+                mock_session_obj = MagicMock()
+                mock_session_obj.__enter__ = Mock(return_value=mock_session_obj)
+                mock_session_obj.__exit__ = Mock(return_value=None)
                 mock_session.return_value.__next__.return_value = mock_session_obj
                 mock_thought = Mock()
                 mock_thought.content = "Dutch text"
@@ -227,7 +231,9 @@ class TestCLIEdgeCases:
         with patch('src.thinkflow.cli.get_session') as mock_session, \
              patch('src.thinkflow.cli.add_thought') as mock_add_thought:
             
-            mock_session_obj = Mock()
+            mock_session_obj = MagicMock()
+            mock_session_obj.__enter__ = Mock(return_value=mock_session_obj)
+            mock_session_obj.__exit__ = Mock(return_value=None)
             mock_session.return_value.__next__.return_value = mock_session_obj
             
             mock_thought = Mock()
@@ -265,7 +271,9 @@ class TestCLIFullWorkflow:
              patch('src.thinkflow.cli.add_thought') as mock_add_thought:
             
             # Mock successful database operations
-            mock_session_obj = Mock()
+            mock_session_obj = MagicMock()
+            mock_session_obj.__enter__ = Mock(return_value=mock_session_obj)
+            mock_session_obj.__exit__ = Mock(return_value=None)
             mock_session.return_value.__next__.return_value = mock_session_obj
             
             mock_thought = Mock()

@@ -1,3 +1,284 @@
+# ThinkFlow - Voice Note Capture Application
+
+## Project Overview
+
+ThinkFlow is a modern voice note capture application built with Python that allows users to capture thoughts through both text and voice input. The application features advanced voice transcription using OpenAI Whisper with GPU optimization, modular capture architecture, and a CLI interface.
+
+### Key Features
+- **Voice Transcription**: Advanced speech-to-text using faster-whisper with GPU/CPU optimization
+- **Live Voice Capture**: Real-time transcription with Voice Activity Detection (VAD)
+- **Text Capture**: Simple text input for quick thought capture  
+- **Modular Architecture**: Extensible capture provider system
+- **Database Storage**: SQLModel-based storage with SQLite backend
+- **CLI Interface**: Rich command-line interface with Typer and Rich
+- **Multilingual Support**: Optimized for Dutch and English with auto-detection
+
+## Project Structure
+
+```
+ThinkFlow/
+├── src/thinkflow/           # Main application package
+│   ├── __init__.py
+│   ├── cli.py              # CLI commands and interface
+│   ├── voice.py            # Whisper transcription engine
+│   ├── database.py         # Database configuration
+│   ├── capture/            # Modular capture providers
+│   │   ├── __init__.py
+│   │   ├── base.py         # Abstract base capture provider
+│   │   ├── text.py         # Text capture implementation
+│   │   └── voice.py        # Voice capture implementation
+│   └── storage/            # Database layer
+│       ├── __init__.py
+│       ├── models.py       # SQLModel data models
+│       └── repository.py   # Database operations
+├── tests/                  # Comprehensive test suite (60 tests)
+│   ├── capture/            # Capture provider tests
+│   │   ├── test_base.py    # Base provider tests
+│   │   ├── test_text.py    # Text capture tests
+│   │   └── test_voice.py   # Voice capture tests
+│   └── test_cli_integration.py  # CLI integration tests
+├── whisper_playground/     # Whisper performance testing
+│   ├── README.md           # Performance analysis results
+│   ├── test_*.py           # Various performance tests
+│   └── *.wav              # Test audio files
+├── pyproject.toml          # Project configuration
+├── pytest.ini             # Test configuration
+└── CLAUDE.md              # This file
+```
+
+## CLI Commands
+
+### Text Capture
+```bash
+# Capture text thought
+thinkflow capture "Your thought here"
+
+# Examples
+thinkflow capture "Remember to buy groceries"
+thinkflow capture "Project idea: AI-powered task manager"
+```
+
+### Voice Capture
+```bash
+# Record voice and transcribe (manual stop with ENTER)
+thinkflow voice --max-duration 300 --language en
+
+# Live voice capture with auto-stop (recommended)
+thinkflow live --silence-timeout 1.5 --chunk-duration 2.0
+
+# Transcribe existing audio file
+thinkflow voice-file path/to/audio.wav --language nl
+
+# Force CPU mode (useful for testing)
+thinkflow voice --force-cpu
+thinkflow live --force-cpu
+```
+
+### Command Options
+- `--max-duration`: Maximum recording time in seconds (default: 300)
+- `--silence-timeout`: Seconds of silence before auto-stop (default: 1.5)
+- `--chunk-duration`: Duration of chunks for live transcription (default: 2.0)
+- `--language`: Language code (en, nl, etc.) or None for auto-detect
+- `--force-cpu`: Force CPU usage even if GPU available
+
+## Development & Testing
+
+### Running Tests
+```bash
+# Run all tests
+uv run pytest
+
+# Run specific test categories
+uv run pytest tests/capture/          # Capture provider tests
+uv run pytest tests/test_cli_*        # CLI integration tests
+
+# Run with coverage
+uv run pytest --cov=src/thinkflow
+
+# Quick test run
+uv run pytest -x --tb=line           # Stop on first failure
+```
+
+### Dependencies
+```bash
+# Core dependencies
+uv add sqlmodel fastapi typer rich
+
+# Voice processing
+uv add faster-whisper pyaudio numpy
+
+# Testing
+uv add pytest pytest-mock
+
+# Development
+uv sync                               # Install all dependencies
+```
+
+## Voice Transcription Performance
+
+### Hardware Optimization Results
+Based on extensive testing in `whisper_playground/`:
+
+**GPU Performance (GTX 1070 Ti + large-v3-turbo)**:
+- Speed: 5-12x real-time processing
+- Quality: Excellent Dutch/English detection (0.899+ confidence)
+- Quantization: int8 optimal for older GPUs
+
+**CPU Fallback (small model)**:
+- Speed: 2-3x real-time processing  
+- Quality: Good for shorter audio segments
+- Memory: Lower resource usage
+
+### Model Selection Strategy
+- **Primary**: `large-v3-turbo` with GPU + int8 quantization
+- **Fallback**: `small` model with CPU + int8 quantization
+- **Auto-detection**: Automatic hardware detection and model selection
+
+## Database Schema
+
+### Thought Model
+```python
+class Thought(SQLModel, table=True, extend_existing=True):
+    id: str = Field(primary_key=True, default_factory=lambda: str(uuid.uuid4()))
+    content: str                    # The actual thought text
+    timestamp: datetime = Field(default_factory=datetime.now)
+    source: str                     # "text" or "voice"
+    parent_id: None|str = None      # For hierarchical thoughts
+    device: str = "desktop"         # Device identifier
+```
+
+### Database Operations
+```python
+# Add new thought
+from thinkflow.storage.repository import add_thought
+from thinkflow.storage.models import Thought
+
+thought = Thought(content="My thought", source="text")
+saved_thought = add_thought(session, thought)
+```
+
+## Capture Architecture
+
+### Base Provider Pattern
+```python
+from thinkflow.capture.base import BaseCaptureProvider, CaptureResult
+
+class CustomCaptureProvider(BaseCaptureProvider):
+    def __init__(self):
+        super().__init__("custom_source")
+    
+    def capture(self, **kwargs) -> CaptureResult:
+        # Implementation here
+        thought = self._create_thought(content)
+        return self._create_success_result(thought, metadata)
+```
+
+### Available Providers
+- **TextCaptureProvider**: Simple text input with validation
+- **VoiceCaptureProvider**: Voice recording + transcription with VAD
+  - Live transcription with real-time feedback
+  - User confirmation workflow (Y/n/e)
+  - Comprehensive metadata tracking
+
+## Live Voice Capture Workflow
+
+The live voice capture implements a sophisticated workflow:
+
+1. **Start Recording**: Continuous audio buffer with real-time VAD
+2. **Live Transcription**: Transcribe recent 2-second chunks for feedback
+3. **Auto-Stop**: Detect 1.5s of silence to end recording
+4. **Final Transcription**: High-accuracy transcription of complete audio
+5. **User Confirmation**: Review and edit before saving
+
+```bash
+# Example live capture session
+$ thinkflow live
+
+[MIC] Starting live voice capture...
+Ready with large-v3-turbo on cuda
+[LIVE] Listening... (speak now)
+[INFO] Will auto-stop after 1.5s of silence
+
+🔴 [2.1s] Silence: 0.1s
+[LIVE] Remember to call the client about the project update
+
+⚫ [3.8s] Silence: 1.6s
+[VAD] Detected 1.6s silence - stopping
+
+[FINAL] Processing complete audio for final transcription...
+============================================================
+FINAL: "Remember to call the client about the project update"
+============================================================
+
+Save? [Y/n/e] (Yes / No / Edit) > y
+[SUCCESS] Live thought captured: Remember to call the client about the project update
+[Language: en (0.945)]
+[Total time: 4.2s, Speed: 8.5x real-time]
+```
+
+## Testing & Quality Assurance
+
+### Test Coverage (60 tests passing)
+- **Base capture architecture** (12 tests)
+- **Text capture provider** (17 tests)  
+- **Voice capture provider** (18 tests)
+- **CLI integration** (13 tests)
+
+### Key Test Features
+- Comprehensive mocking of external dependencies
+- Synthetic audio generation for voice testing
+- Parametrized tests for input validation
+- Error scenario coverage
+- CLI integration with typer testing
+
+## Performance Considerations
+
+### Whisper Model Optimization
+- Uses faster-whisper instead of openai-whisper (2-3x speedup)
+- GPU acceleration with automatic fallback
+- Optimized settings: VAD enabled, beam_size=5, temperature=0.0
+- Memory-efficient chunk processing for live transcription
+
+### Database Performance
+- SQLite with SQLModel for type safety
+- UUID primary keys for distributed scalability
+- Indexed timestamp fields for chronological queries
+
+## Future Extension Points
+
+The modular architecture supports easy extension:
+
+1. **New Capture Methods**: Image OCR, web clipping, email parsing
+2. **Export Formats**: Markdown, PDF, cloud sync
+3. **AI Integration**: Automatic tagging, summarization, search
+4. **Collaboration**: Shared thoughts, team workspaces
+5. **Mobile Support**: React Native or Flutter frontend
+
+## Troubleshooting
+
+### Voice Capture Issues
+```bash
+# Check dependencies
+uv run python -c "import pyaudio; import faster_whisper; print('Dependencies OK')"
+
+# Test model loading
+uv run python -c "from src.thinkflow.voice import VoiceTranscriber; VoiceTranscriber().get_model_info()"
+
+# Debug audio devices
+uv run python -c "import pyaudio; p=pyaudio.PyAudio(); [print(f'{i}: {p.get_device_info_by_index(i)}') for i in range(p.get_device_count())]"
+```
+
+### Database Issues
+```bash
+# Check database file
+ls -la thinkflow.db
+
+# Test database connection
+uv run python -c "from src.thinkflow.database import get_session; next(get_session())"
+```
+
+---
+
 # Task Master AI - Claude Code Integration Guide
 
 ## Essential Commands
