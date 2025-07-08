@@ -1,10 +1,10 @@
 from sqlmodel import Session, select
-from .models import Thought
+from .models import Thought, AIInteraction
 from collections.abc import Sequence
 from typing import Optional
 
 class ThoughtRepository:
-    """Repository for managing Thought entities with dependency injection."""
+    """Repository for managing Thought entities and their AI interactions with dependency injection."""
     
     def add_thought(self, session: Session, content: str, source: str, device: str = "desktop") -> Thought:
         """Adds a new thought to the given session."""
@@ -57,6 +57,60 @@ class ThoughtRepository:
             # No commit here! The context manager will handle it.
             return True
         return False
+    
+    # AI Interaction methods
+    def add_ai_interaction(self, session: Session, thought_id: str, prompt_template: str, 
+                          response_text: str, llm_model: str, user_query: str | None = None, 
+                          llm_metadata: str | None = None) -> AIInteraction:
+        """Adds a new AI interaction to the given session."""
+        interaction = AIInteraction(
+            thought_id=thought_id,
+            prompt_template=prompt_template,
+            user_query=user_query,
+            response_text=response_text,
+            llm_model=llm_model,
+            llm_metadata=llm_metadata
+        )
+        session.add(interaction)
+        return interaction
+    
+    def get_interactions_for_thought(self, session: Session, thought_id: str) -> Sequence[AIInteraction]:
+        """Get all AI interactions for a specific thought."""
+        return session.exec(
+            select(AIInteraction)
+            .where(AIInteraction.thought_id == thought_id)
+            .order_by(AIInteraction.timestamp.desc())
+        ).all()
+    
+    def get_all_interactions(self, session: Session, limit: int = 50) -> Sequence[AIInteraction]:
+        """Get all AI interactions, ordered by timestamp (newest first)."""
+        return session.exec(
+            select(AIInteraction)
+            .order_by(AIInteraction.timestamp.desc())
+            .limit(limit)
+        ).all()
+    
+    def get_interaction_by_id(self, session: Session, interaction_id: int) -> Optional[AIInteraction]:
+        """Get a specific AI interaction by ID."""
+        return session.exec(
+            select(AIInteraction).where(AIInteraction.id == interaction_id)
+        ).first()
+    
+    def delete_interaction(self, session: Session, interaction_id: int) -> bool:
+        """Delete an AI interaction by ID. Returns True if successful."""
+        interaction = self.get_interaction_by_id(session, interaction_id)
+        if interaction:
+            session.delete(interaction)
+            return True
+        return False
+    
+    def delete_interactions_for_thought(self, session: Session, thought_id: str) -> int:
+        """Delete all AI interactions for a thought. Returns count of deleted interactions."""
+        interactions = self.get_interactions_for_thought(session, thought_id)
+        count = len(interactions)
+        for interaction in interactions:
+            session.delete(interaction)
+        return count
 
 # Backward compatibility functions - can be removed after CLI refactoring is complete
 def add_thought(session: Session, thought: Thought):

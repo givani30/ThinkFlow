@@ -2,6 +2,7 @@ from sqlmodel import SQLModel, create_engine, Session
 from pathlib import Path
 from contextlib import contextmanager
 from .config import get_config
+from .storage.models import Thought, AIInteraction  # Import models to ensure they're registered
 
 def get_engine():
     """Get database engine with current configuration"""
