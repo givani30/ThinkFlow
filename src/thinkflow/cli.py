@@ -1,10 +1,10 @@
-from thinkflow.database import get_session
+from thinkflow.database import get_db_session
 import typer
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
 from rich.syntax import Syntax
-from .storage.repository import add_thought
+from .storage.repository import ThoughtRepository
 from .capture import TextCaptureProvider, VoiceCaptureProvider
 from .config import get_config_manager, get_config
 import subprocess
@@ -14,6 +14,9 @@ from pathlib import Path
 
 console = Console()
 app = typer.Typer()
+
+# Initialize repository instance
+thought_repo = ThoughtRepository()
 
 # Create config subcommand
 config_app = typer.Typer(name="config", help="Configuration management commands")
@@ -36,18 +39,26 @@ def capture(content: str):
     """
     Capture a thought as text
     """
-    text_provider = TextCaptureProvider()
-    result = text_provider.capture(content=content)
-    
-    if not result.success:
-        console.print(f"[red]Error: {result.error}[/red]")
-        return
-    
-    # Save to database
-    with next(get_session()) as session:
-        saved_thought = add_thought(session, result.thought)
-    
-    console.print(f"Thought captured: {saved_thought.content}")
+    try:
+        text_provider = TextCaptureProvider()
+        result = text_provider.capture(content=content)
+        
+        if not result.success:
+            console.print(f"[red]Error: {result.error}[/red]")
+            return
+        
+        # Save to database using new pattern
+        with get_db_session() as session:
+            saved_thought = thought_repo.add_thought(
+                session, 
+                content=result.thought.content,
+                source=result.thought.source,
+                device=result.thought.device
+            )
+            console.print(f"✅ Thought captured: {saved_thought.content}")
+    except Exception as e:
+        console.print(f"❌ Error: Could not save thought. {e}")
+        raise typer.Abort()
 
 
 @app.command()
@@ -86,11 +97,15 @@ def voice(
             console.print(f"[red]Error: {result.error}[/red]")
             return
         
-        # Save to database
-        with next(get_session()) as session:
-            saved_thought = add_thought(session, result.thought)
-        
-        console.print(f"[green]Voice thought captured: {saved_thought.content}[/green]")
+        # Save to database using new pattern
+        with get_db_session() as session:
+            saved_thought = thought_repo.add_thought(
+                session,
+                content=result.thought.content,
+                source=result.thought.source,
+                device=result.thought.device
+            )
+            console.print(f"[green]✅ Voice thought captured: {saved_thought.content}[/green]")
         
         # Show performance info
         metadata = result.metadata
@@ -135,11 +150,15 @@ def voice_file(
             console.print(f"[red]Error: {result.error}[/red]")
             return
         
-        # Save to database
-        with next(get_session()) as session:
-            saved_thought = add_thought(session, result.thought)
-        
-        console.print(f"[green]Audio file thought captured: {saved_thought.content}[/green]")
+        # Save to database using new pattern
+        with get_db_session() as session:
+            saved_thought = thought_repo.add_thought(
+                session,
+                content=result.thought.content,
+                source=result.thought.source,
+                device=result.thought.device
+            )
+            console.print(f"[green]✅ Audio file thought captured: {saved_thought.content}[/green]")
         
         # Show performance info
         metadata = result.metadata
@@ -204,11 +223,15 @@ def live(
             console.print(f"[red]Error: {result.error}[/red]")
             return
         
-        # Save to database
-        with next(get_session()) as session:
-            saved_thought = add_thought(session, result.thought)
-        
-        console.print(f"[green]Live thought captured: {saved_thought.content}[/green]")
+        # Save to database using new pattern
+        with get_db_session() as session:
+            saved_thought = thought_repo.add_thought(
+                session,
+                content=result.thought.content,
+                source=result.thought.source,
+                device=result.thought.device
+            )
+            console.print(f"[green]✅ Live thought captured: {saved_thought.content}[/green]")
         
         # Show performance info
         metadata = result.metadata
@@ -223,7 +246,207 @@ def live(
         console.print("[yellow]Install with: uv add faster-whisper pyaudio numpy[/yellow]")
     except Exception as e:
         console.print(f"[red]Live voice capture failed: {e}[/red]")
-    
+
+
+# Data management commands
+@app.command()
+def list():
+    """
+    List all thoughts in fzf-compatible format
+    """
+    try:
+        with get_db_session() as session:
+            thoughts = thought_repo.get_all_thoughts(session)
+            
+            if not thoughts:
+                console.print("[yellow]No thoughts found[/yellow]")
+                return
+                
+            # Access all thought properties while session is active
+            for thought in thoughts:
+                # Format: [timestamp] [source] content_preview
+                timestamp = thought.timestamp.strftime("%Y-%m-%d %H:%M")
+                content_preview = thought.content[:80] + "..." if len(thought.content) > 80 else thought.content
+                print(f"[{timestamp}] [{thought.source}] {content_preview}")
+            
+    except Exception as e:
+        console.print(f"❌ Error: Failed to list thoughts. {e}")
+        raise typer.Abort()
+
+
+@app.command()
+def search(query: str):
+    """
+    Search thoughts by content and display in fzf-compatible format
+    """
+    try:
+        with get_db_session() as session:
+            thoughts = thought_repo.search_thoughts(session, query)
+            
+            if not thoughts:
+                console.print(f"[yellow]No thoughts found matching '{query}'[/yellow]")
+                return
+                
+            # Access all thought properties while session is active
+            for thought in thoughts:
+                # Format: [timestamp] [source] content_preview
+                timestamp = thought.timestamp.strftime("%Y-%m-%d %H:%M")
+                content_preview = thought.content[:80] + "..." if len(thought.content) > 80 else thought.content
+                print(f"[{timestamp}] [{thought.source}] {content_preview}")
+            
+    except Exception as e:
+        console.print(f"❌ Error: Failed to search thoughts. {e}")
+        raise typer.Abort()
+
+
+def _select_thought_with_fzf() -> str:
+    """Helper function to select a thought using fzf"""
+    try:
+        with get_db_session() as session:
+            thoughts = thought_repo.get_all_thoughts(session)
+            
+            if not thoughts:
+                console.print("[yellow]No thoughts found[/yellow]")
+                raise typer.Abort()
+            
+            # Prepare fzf input with ID prefix for parsing
+            # Keep session open while accessing thought properties
+            fzf_input = []
+            for thought in thoughts:
+                timestamp = thought.timestamp.strftime("%Y-%m-%d %H:%M")
+                content_preview = thought.content[:80] + "..." if len(thought.content) > 80 else thought.content
+                fzf_input.append(f"{thought.id}|[{timestamp}] [{thought.source}] {content_preview}")
+            
+            # Run fzf while session is still active
+            result = subprocess.run(
+                ['fzf', '--height=40%', '--reverse', '--header=Select a thought'],
+                input='\n'.join(fzf_input),
+                text=True,
+                capture_output=True
+            )
+            
+            if result.returncode != 0:
+                console.print("[yellow]Selection cancelled[/yellow]")
+                raise typer.Abort()
+                
+            # Extract thought ID from selected line
+            selected_line = result.stdout.strip()
+            thought_id = selected_line.split('|')[0]
+            return thought_id
+        
+    except FileNotFoundError:
+        console.print("❌ Error: 'fzf' command not found. Please install fzf.")
+        raise typer.Abort()
+
+
+@app.command()
+def edit():
+    """
+    Edit a thought using fzf selection and external editor
+    """
+    try:
+        # Select thought with fzf
+        thought_id = _select_thought_with_fzf()
+        
+        # Get thought content and store it while session is active
+        with get_db_session() as session:
+            thought = thought_repo.get_thought_by_id(session, thought_id)
+            
+            if not thought:
+                console.print(f"❌ Error: Thought with ID {thought_id} not found")
+                raise typer.Abort()
+            
+            # Extract content while session is active
+            original_content = thought.content
+        
+        # Create temporary file with thought content
+        with tempfile.NamedTemporaryFile(mode='w+', suffix='.txt', delete=False) as tmp:
+            tmp.write(original_content)
+            tmp_path = tmp.name
+        
+        try:
+            # Open in editor (respect $EDITOR environment variable)
+            editor = os.getenv('EDITOR', 'micro')
+            subprocess.run([editor, tmp_path], check=True)
+            
+            # Read back the content
+            with open(tmp_path, 'r') as f:
+                updated_content = f.read().strip()
+            
+            # Update in database if content changed
+            if updated_content != original_content:
+                with get_db_session() as session:
+                    success = thought_repo.update_thought(session, thought_id, updated_content)
+                    
+                if success:
+                    console.print(f"✅ Thought updated successfully")
+                else:
+                    console.print(f"❌ Error: Failed to update thought")
+            else:
+                console.print("[yellow]No changes made[/yellow]")
+                
+        finally:
+            # Clean up temporary file
+            os.unlink(tmp_path)
+            
+    except subprocess.CalledProcessError:
+        console.print(f"❌ Error: Failed to open editor '{editor}'")
+        raise typer.Abort()
+    except Exception as e:
+        console.print(f"❌ Error: Failed to edit thought. {e}")
+        raise typer.Abort()
+
+
+@app.command()
+def delete():
+    """
+    Delete a thought using fzf selection with confirmation
+    """
+    try:
+        # Select thought with fzf
+        thought_id = _select_thought_with_fzf()
+        
+        # Get thought data while session is active
+        with get_db_session() as session:
+            thought = thought_repo.get_thought_by_id(session, thought_id)
+            
+            if not thought:
+                console.print(f"❌ Error: Thought with ID {thought_id} not found")
+                raise typer.Abort()
+            
+            # Extract data while session is active
+            thought_content = thought.content
+            thought_timestamp = thought.timestamp.strftime('%Y-%m-%d %H:%M')
+            thought_source = thought.source
+        
+        # Show full thought content for confirmation
+        console.print("\n[bold red]You are about to delete this thought:[/bold red]")
+        console.print(Panel(
+            thought_content,
+            title=f"Thought from {thought_timestamp} ({thought_source})",
+            border_style="red"
+        ))
+        
+        # Confirm deletion
+        confirm = typer.confirm("Are you sure you want to delete this thought?", default=False)
+        if not confirm:
+            console.print("[yellow]Deletion cancelled[/yellow]")
+            return
+        
+        # Delete from database
+        with get_db_session() as session:
+            success = thought_repo.delete_thought(session, thought_id)
+            
+        if success:
+            console.print("✅ Thought deleted successfully")
+        else:
+            console.print("❌ Error: Failed to delete thought")
+            
+    except Exception as e:
+        console.print(f"❌ Error: Failed to delete thought. {e}")
+        raise typer.Abort()
+
+
 # Configuration management commands
 @config_app.command("show")
 def config_show():
