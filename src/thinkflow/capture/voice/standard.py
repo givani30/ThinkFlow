@@ -99,15 +99,23 @@ class StandardVoiceCaptureProvider(VoiceCommon):
                     }
                 )
             
-            # User confirmation with beautiful UI
-            confirmed_text = self._get_user_confirmation(transcription_result["text"])
-            
-            if not confirmed_text:
-                return self._create_error_result("User cancelled capture")
+            # Display final transcription with beautiful UI
+            console = Console()
+            transcribed_text = Text(transcription_result["text"], style="bold white")
+            panel = Panel(
+                transcribed_text,
+                title="[bold blue]📝 Transcribed Text[/bold blue]",
+                title_align="left",
+                border_style="blue",
+                padding=(1, 2)
+            )
+            console.print()
+            console.print(panel)
+            console.print("✅ [green]Thought saved automatically![/green]")
             
             # Create thought from transcription
             thought = self._create_thought(
-                content=confirmed_text,
+                content=transcription_result["text"],
                 parent_id=parent_id,
                 device=device
             )
@@ -118,7 +126,7 @@ class StandardVoiceCaptureProvider(VoiceCommon):
                 "voice_recording",
                 recording_duration=recording_time,
                 total_time=recording_time + transcription_result["transcription_time"],
-                text_edited=confirmed_text != transcription_result["text"]
+                text_edited=transcription_result["text"] != transcription_result["text"]
             )
             
             # Beautiful success message
@@ -196,15 +204,23 @@ class StandardVoiceCaptureProvider(VoiceCommon):
                     metadata={"transcription_result": transcription_result}
                 )
             
-            # User confirmation
-            confirmed_text = self._get_user_confirmation(transcription_result["text"])
-            
-            if not confirmed_text:
-                return self._create_error_result("User cancelled capture")
+            # Display final transcription with beautiful UI
+            console = Console()
+            transcribed_text = Text(transcription_result["text"], style="bold white")
+            panel = Panel(
+                transcribed_text,
+                title="[bold blue]📝 Transcribed Text[/bold blue]",
+                title_align="left",
+                border_style="blue",
+                padding=(1, 2)
+            )
+            console.print()
+            console.print(panel)
+            console.print("✅ [green]Thought saved automatically![/green]")
             
             # Create thought from transcription
             thought = self._create_thought(
-                content=confirmed_text,
+                content=transcription_result["text"],
                 parent_id=parent_id,
                 device=device
             )
@@ -214,7 +230,7 @@ class StandardVoiceCaptureProvider(VoiceCommon):
                 transcription_result,
                 "audio_file",
                 source_file=str(audio_path),
-                text_edited=confirmed_text != transcription_result["text"]
+                text_edited=transcription_result["text"] != transcription_result["text"]
             )
             
             # Beautiful success message

@@ -16,6 +16,7 @@ from typing import Optional, Callable
 import numpy as np
 from rich.console import Console
 from rich.live import Live
+from rich.panel import Panel
 from rich.text import Text
 
 try:
@@ -254,15 +255,23 @@ class LiveVoiceCaptureProvider(VoiceCommon):
                 
             final_text, transcription_metadata = final_result
             
-            # User confirmation
-            confirmed_text = self._get_user_confirmation(final_text)
-            
-            if not confirmed_text:
-                return self._create_error_result("User cancelled capture")
+            # Display final transcription with beautiful UI
+            console = Console()
+            transcribed_text = Text(final_text, style="bold white")
+            panel = Panel(
+                transcribed_text,
+                title="[bold blue]📝 Final Transcription[/bold blue]",
+                title_align="left",
+                border_style="blue",
+                padding=(1, 2)
+            )
+            console.print()
+            console.print(panel)
+            console.print("✅ [green]Live thought saved automatically![/green]")
             
             # Create final thought
             thought = self._create_thought(
-                content=confirmed_text,
+                content=final_text,
                 parent_id=parent_id,
                 device=device
             )
@@ -367,13 +376,22 @@ class LiveVoiceCaptureProvider(VoiceCommon):
             if not result["text"].strip():
                 return self._create_error_result("No speech detected")
             
-            # User confirmation
-            confirmed_text = self._get_user_confirmation(result["text"])
-            if not confirmed_text:
-                return self._create_error_result("User cancelled capture")
+            # Display final transcription with beautiful UI
+            console = Console()
+            transcribed_text = Text(result["text"], style="bold white")
+            panel = Panel(
+                transcribed_text,
+                title="[bold blue]📝 Transcribed Text[/bold blue]",
+                title_align="left",
+                border_style="blue",
+                padding=(1, 2)
+            )
+            console.print()
+            console.print(panel)
+            console.print("✅ [green]Live thought saved automatically![/green]")
             
             thought = self._create_thought(
-                content=confirmed_text,
+                content=result["text"],
                 parent_id=parent_id,
                 device=device
             )

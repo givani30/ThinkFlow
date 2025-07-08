@@ -147,58 +147,6 @@ class VoiceCommon(BaseCaptureProvider):
             print(f"[ERROR] Final transcription failed: {e}")
             return None
     
-    def _get_user_confirmation(self, text: str) -> Optional[str]:
-        """Get user confirmation for the transcribed text with beautiful formatting"""
-        from rich.console import Console
-        from rich.panel import Panel
-        from rich.prompt import Prompt
-        from rich.text import Text
-        
-        console = Console()
-        
-        # Create beautiful panel for the transcribed text
-        transcribed_text = Text(text, style="bold white")
-        panel = Panel(
-            transcribed_text,
-            title="[bold blue]📝 Transcribed Text[/bold blue]",
-            title_align="left",
-            border_style="blue",
-            padding=(1, 2)
-        )
-        
-        console.print()
-        console.print(panel)
-        console.print()
-        
-        while True:
-            try:
-                response = Prompt.ask(
-                    "[bold cyan]Save this transcription?[/bold cyan]",
-                    choices=["y", "n", "e"],
-                    default="y",
-                    show_choices=True,
-                    show_default=True
-                ).lower()
-                
-                if response in ('y', 'yes'):
-                    console.print("✅ [green]Thought saved successfully![/green]")
-                    return text
-                elif response in ('n', 'no'):
-                    console.print("❌ [yellow]Thought discarded[/yellow]")
-                    return None
-                elif response in ('e', 'edit'):
-                    console.print(f"[dim]Current text:[/dim] {text}")
-                    edited = Prompt.ask("[cyan]Enter corrected text[/cyan]").strip()
-                    if edited:
-                        console.print("✏️ [green]Text updated![/green]")
-                        return edited
-                    else:
-                        console.print("[yellow]Empty text - keeping original[/yellow]")
-                        continue
-                        
-            except (KeyboardInterrupt, EOFError):
-                console.print("\n❌ [red]Cancelled by user[/red]")
-                return None
     
     def _create_transcription_metadata(
         self, 

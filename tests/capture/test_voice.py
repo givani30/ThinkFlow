@@ -152,50 +152,6 @@ class TestVoiceCaptureProvider:
         # This method was refactored - skip this test for now
         pytest.skip("_detect_speech method was refactored into live voice module")
     
-    @patch('builtins.input')
-    def test_get_user_confirmation_yes(self, mock_input):
-        """Test user confirmation with 'yes' response"""
-        mock_input.return_value = "y"
-        
-        result = self.provider._get_user_confirmation("Test text")
-        
-        assert result == "Test text"
-    
-    @patch('builtins.input')
-    def test_get_user_confirmation_no(self, mock_input):
-        """Test user confirmation with 'no' response"""
-        mock_input.return_value = "n"
-        
-        result = self.provider._get_user_confirmation("Test text")
-        
-        assert result is None
-    
-    @patch('builtins.input')
-    def test_get_user_confirmation_edit(self, mock_input):
-        """Test user confirmation with edit option"""
-        mock_input.side_effect = ["e", "Edited text"]
-        
-        result = self.provider._get_user_confirmation("Original text")
-        
-        assert result == "Edited text"
-    
-    @patch('builtins.input')
-    def test_get_user_confirmation_invalid_then_yes(self, mock_input):
-        """Test user confirmation with invalid input then yes"""
-        mock_input.side_effect = ["invalid", "y"]
-        
-        result = self.provider._get_user_confirmation("Test text")
-        
-        assert result == "Test text"
-    
-    @patch('builtins.input')
-    def test_get_user_confirmation_keyboard_interrupt(self, mock_input):
-        """Test user confirmation with keyboard interrupt"""
-        mock_input.side_effect = KeyboardInterrupt()
-        
-        result = self.provider._get_user_confirmation("Test text")
-        
-        assert result is None
 
 
 class TestVoiceCaptureProviderDependencies:
