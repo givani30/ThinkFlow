@@ -11,6 +11,7 @@ ThinkFlow is a modern voice note capture application built with Python that allo
 - **Modular Architecture**: Extensible capture provider system
 - **Database Storage**: SQLModel-based storage with SQLite backend
 - **CLI Interface**: Rich command-line interface with Typer and Rich
+- **Centralized Configuration**: YAML-based configuration with CLI management
 - **Multilingual Support**: Optimized for Dutch and English with auto-detection
 
 ## Project Structure
@@ -20,6 +21,7 @@ ThinkFlow/
 ├── src/thinkflow/           # Main application package
 │   ├── __init__.py
 │   ├── cli.py              # CLI commands and interface
+│   ├── config.py           # Centralized configuration management
 │   ├── voice.py            # Whisper transcription engine
 │   ├── database.py         # Database configuration
 │   ├── capture/            # Modular capture providers
@@ -31,16 +33,18 @@ ThinkFlow/
 │       ├── __init__.py
 │       ├── models.py       # SQLModel data models
 │       └── repository.py   # Database operations
-├── tests/                  # Comprehensive test suite (60 tests)
+├── tests/                  # Comprehensive test suite (87 tests)
 │   ├── capture/            # Capture provider tests
 │   │   ├── test_base.py    # Base provider tests
 │   │   ├── test_text.py    # Text capture tests
 │   │   └── test_voice.py   # Voice capture tests
-│   └── test_cli_integration.py  # CLI integration tests
+│   ├── test_cli_integration.py  # CLI integration tests
+│   └── test_config.py      # Configuration system tests
 ├── whisper_playground/     # Whisper performance testing
 │   ├── README.md           # Performance analysis results
 │   ├── test_*.py           # Various performance tests
 │   └── *.wav              # Test audio files
+├── config.example.yaml     # Configuration file example
 ├── pyproject.toml          # Project configuration
 ├── pytest.ini             # Test configuration
 └── CLAUDE.md              # This file
@@ -74,12 +78,40 @@ thinkflow voice --force-cpu
 thinkflow live --force-cpu
 ```
 
+### Configuration Management
+```bash
+# View current configuration
+thinkflow config show
+
+# Get specific setting
+thinkflow config get voice.models.gpu_model
+
+# Set configuration value (auto-saves)
+thinkflow config set voice.models.gpu_model "large-v3"
+thinkflow config set audio.sample_rate 22050
+
+# Reset to defaults
+thinkflow config reset --key voice.models.gpu_model
+thinkflow config reset  # Reset all (with confirmation)
+
+# Edit configuration file directly
+thinkflow config edit
+
+# Validate configuration
+thinkflow config validate
+
+# Save current config to file
+thinkflow config save /path/to/config.yaml
+```
+
 ### Command Options
-- `--max-duration`: Maximum recording time in seconds (default: 300)
-- `--silence-timeout`: Seconds of silence before auto-stop (default: 1.5)
-- `--chunk-duration`: Duration of chunks for live transcription (default: 2.0)
-- `--language`: Language code (en, nl, etc.) or None for auto-detect
-- `--force-cpu`: Force CPU usage even if GPU available
+- `--max-duration`: Maximum recording time in seconds (configurable default: 300)
+- `--silence-timeout`: Seconds of silence before auto-stop (configurable default: 2.5)
+- `--chunk-duration`: Duration of chunks for live transcription (configurable default: 1.5)
+- `--language`: Language code (en, nl, etc.) or None for auto-detect (configurable)
+- `--force-cpu`: Force CPU usage even if GPU available (configurable default: false)
+
+**Note**: All CLI options can be configured with defaults using `thinkflow config set`
 
 ## Development & Testing
 
@@ -107,12 +139,59 @@ uv add sqlmodel fastapi typer rich
 # Voice processing
 uv add faster-whisper pyaudio numpy
 
+# Configuration management
+uv add pyyaml
+
 # Testing
 uv add pytest pytest-mock
 
 # Development
 uv sync                               # Install all dependencies
 ```
+
+## Configuration Management
+
+ThinkFlow uses a centralized configuration system with support for YAML files, environment variables, and CLI management.
+
+### Configuration File Locations
+
+Configuration files are searched in this order:
+1. `./thinkflow.config.yaml` (current directory)
+2. `~/.config/thinkflow/config.yaml` (user config directory)
+3. `~/.thinkflow/config.yaml` (user home directory)
+
+### Configuration Hierarchy
+
+Settings are loaded with this priority (highest to lowest):
+1. **CLI arguments** - Override everything for single command
+2. **Environment variables** - Persistent overrides  
+3. **Configuration file** - User customizations
+4. **Default values** - Built-in defaults
+
+### Key Configuration Sections
+
+- **`database`**: Database connection and settings
+- **`voice.models`**: Whisper model selection (GPU/CPU/live)
+- **`voice.performance`**: Transcription quality settings
+- **`audio`**: Audio capture parameters
+- **`live_capture`**: Live transcription behavior
+- **`cli`**: Default CLI command values
+- **`logging`**: Logging configuration
+
+### Environment Variables
+
+All settings can be overridden with environment variables:
+```bash
+export THINKFLOW_DATABASE_URL="sqlite:///./custom.db"
+export THINKFLOW_VOICE_GPU_MODEL="large-v3"
+export THINKFLOW_AUDIO_SAMPLE_RATE="22050"
+export THINKFLOW_CLI_MAX_DURATION="600.0"
+export THINKFLOW_LOG_LEVEL="DEBUG"
+```
+
+### Configuration Examples
+
+See `config.example.yaml` for a complete configuration file with all options and examples.
 
 ## Voice Transcription Performance
 

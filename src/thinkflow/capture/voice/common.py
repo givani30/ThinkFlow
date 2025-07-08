@@ -26,6 +26,7 @@ except ImportError:
 
 from ..base import BaseCaptureProvider, CaptureResult
 from ...voice import VoiceTranscriber
+from ...config import get_config
 
 
 class VoiceCommon(BaseCaptureProvider):
@@ -36,17 +37,33 @@ class VoiceCommon(BaseCaptureProvider):
     standard and live voice capture implementations.
     """
     
-    # Shared audio configuration optimized for Whisper
-    CHUNK = 1024
-    FORMAT = pyaudio.paInt16 if PYAUDIO_AVAILABLE else None
-    CHANNELS = 1
-    RATE = 16000  # Whisper prefers 16kHz
-    
     def __init__(self, force_cpu: bool = False):
         super().__init__("voice")
         self.force_cpu = force_cpu
         self.transcriber = None
         self._check_dependencies()
+    
+    @property
+    def audio_config(self):
+        """Get audio configuration from centralized config"""
+        config = get_config()
+        return config.audio
+    
+    @property
+    def CHUNK(self):
+        return self.audio_config.chunk_size
+    
+    @property
+    def FORMAT(self):
+        return pyaudio.paInt16 if PYAUDIO_AVAILABLE else None
+    
+    @property
+    def CHANNELS(self):
+        return self.audio_config.channels
+    
+    @property
+    def RATE(self):
+        return self.audio_config.sample_rate
     
     def _check_dependencies(self) -> None:
         """Check if required dependencies are available"""
@@ -76,8 +93,12 @@ class VoiceCommon(BaseCaptureProvider):
             "multilingual": True   # Enable proper mixed-language handling
         }
     
-    def _create_live_transcriber(self, model_size: str = "medium") -> VoiceTranscriber:
+    def _create_live_transcriber(self, model_size: str = None) -> VoiceTranscriber:
         """Create a transcriber optimized for live transcription"""
+        config = get_config()
+        if model_size is None:
+            model_size = config.voice.models.live_model
+        
         live_transcriber = VoiceTranscriber(force_cpu=self.force_cpu, model_size=model_size)
         # Apply the same multilingual configuration as final transcriber
         self._apply_multilingual_config(live_transcriber)

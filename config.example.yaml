@@ -1,0 +1,106 @@
+# ThinkFlow Configuration Example
+# This file shows all available configuration options with their default values.
+# Copy this file to ~/.config/thinkflow/config.yaml and modify as needed.
+
+# Database configuration
+database:
+  url: "sqlite:///./thinkflow.db"  # Database connection URL
+  echo: false                      # Enable SQL query logging
+  connect_timeout: 30              # Connection timeout in seconds
+  pool_size: 10                    # Connection pool size (non-SQLite)
+  max_overflow: 20                 # Max overflow connections (non-SQLite)
+
+# Voice transcription configuration
+voice:
+  models:
+    gpu_model: "large-v3-turbo"    # Whisper model for GPU
+    cpu_model: "small"             # Whisper model for CPU fallback
+    live_model: "medium"           # Model for live transcription
+    force_cpu: false               # Force CPU even if GPU available
+  
+  performance:
+    compute_type_gpu: "int8"       # GPU compute type (int8, float16, float32)
+    compute_type_cpu: "int8"       # CPU compute type
+    beam_size: 5                   # Beam search size
+    temperature: 0.0               # Sampling temperature (0.0 = deterministic)
+    vad_filter: true               # Voice Activity Detection
+    multilingual: true             # Enable multilingual support
+    task: "transcribe"             # Task type (transcribe/translate)
+  
+  language: null                   # Default language (null = auto-detect)
+
+# Audio capture configuration
+audio:
+  sample_rate: 16000               # Audio sample rate (Hz)
+  channels: 1                      # Number of audio channels
+  chunk_size: 1024                 # Audio buffer chunk size
+  format: "paInt16"                # Audio format
+  buffer_size: 4096                # Audio buffer size
+
+# Live voice capture configuration
+live_capture:
+  silence_timeout: 2.5             # Silence timeout before auto-stop (seconds)
+  chunk_duration: 1.5              # Live transcription chunk duration (seconds)
+  silence_threshold: 0.01          # Silence detection threshold
+  vad_method: "energy"             # VAD method (energy/webrtc)
+  min_chunk_size: 8192             # Minimum chunk size for processing
+
+# CLI command defaults
+cli:
+  max_duration: 300.0              # Default maximum recording duration (seconds)
+  silence_timeout: 2.5             # Default silence timeout for CLI commands
+  chunk_duration: 1.5              # Default chunk duration for CLI commands
+  language: null                   # Default language for CLI commands
+  force_cpu: false                 # Default force CPU setting
+
+# Logging configuration
+logging:
+  level: "INFO"                    # Log level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
+  format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"  # Log format
+  file_path: null                  # Log file path (null = console only)
+  max_file_size: 10485760          # Max log file size in bytes (10MB)
+  backup_count: 5                  # Number of backup log files
+
+# Example environment variable overrides:
+# THINKFLOW_DATABASE_URL="sqlite:///./custom.db"
+# THINKFLOW_VOICE_GPU_MODEL="large-v3"
+# THINKFLOW_AUDIO_SAMPLE_RATE="22050"
+# THINKFLOW_CLI_MAX_DURATION="600.0"
+# THINKFLOW_LOG_LEVEL="DEBUG"
+
+# Quick configuration examples:
+
+# For faster transcription with lower quality:
+# voice:
+#   models:
+#     gpu_model: "medium"
+#     cpu_model: "tiny"
+
+# For better quality with slower transcription:
+# voice:
+#   models:
+#     gpu_model: "large-v3"
+#     cpu_model: "small"
+#   performance:
+#     compute_type_gpu: "float16"
+
+# For non-English primary language:
+# voice:
+#   language: "nl"  # Dutch
+#   # language: "fr"  # French
+#   # language: "de"  # German
+
+# For higher quality audio:
+# audio:
+#   sample_rate: 44100
+#   chunk_size: 2048
+
+# For longer recording sessions:
+# cli:
+#   max_duration: 1800.0  # 30 minutes
+#   silence_timeout: 5.0  # 5 seconds silence
+
+# For debugging:
+# logging:
+#   level: "DEBUG"
+#   file_path: "./thinkflow.log"

@@ -25,6 +25,8 @@ except ImportError:
     FASTER_WHISPER_AVAILABLE = False
     WhisperModel = None
 
+from .config import get_config
+
 # Configure logging
 logger = logging.getLogger(__name__)
 
@@ -47,22 +49,10 @@ def is_gpu_available() -> bool:
                 pass
 
 
-class TranscriptionConfig:
-    """Configuration for transcription settings"""
-
-    # Model selection based on hardware
-    GPU_MODEL = "large-v3-turbo"
-    CPU_MODEL = "small"
-
-    # Performance settings
-    COMPUTE_TYPE_GPU = "int8"
-    COMPUTE_TYPE_CPU = "int8"
-    BEAM_SIZE = 5
-    TEMPERATURE = 0.0
-    VAD_FILTER = True
-
-    # Supported languages (None = auto-detect)
-    LANGUAGE = None  # Auto-detect Dutch/English
+def get_transcription_config():
+    """Get transcription configuration from centralized config"""
+    config = get_config()
+    return config.voice
 
 
 class VoiceTranscriber:
@@ -107,11 +97,13 @@ class VoiceTranscriber:
 
     def _setup_hardware(self) -> None:
         """Setup optimal hardware configuration based on availability"""
+        config = get_transcription_config()
+        
         # Determine device and model
-        if not self.force_cpu and is_gpu_available():
+        if not self.force_cpu and not config.models.force_cpu and is_gpu_available():
             self.device = "cuda"
-            self.model_name = self.model_size_override or TranscriptionConfig.GPU_MODEL
-            self.compute_type = TranscriptionConfig.COMPUTE_TYPE_GPU
+            self.model_name = self.model_size_override or config.models.gpu_model
+            self.compute_type = config.performance.compute_type_gpu
             try:
                 pynvml.nvmlInit()
                 handle = pynvml.nvmlDeviceGetHandleByIndex(0)
@@ -130,8 +122,8 @@ class VoiceTranscriber:
             logger.info(f"Using GPU model: {self.model_name} with {self.compute_type}")
         else:
             self.device = "cpu"
-            self.model_name = self.model_size_override or TranscriptionConfig.CPU_MODEL
-            self.compute_type = TranscriptionConfig.COMPUTE_TYPE_CPU
+            self.model_name = self.model_size_override or config.models.cpu_model
+            self.compute_type = config.performance.compute_type_cpu
             logger.info("Using CPU mode")
             logger.info(f"Using CPU model: {self.model_name} with {self.compute_type}")
 
@@ -157,9 +149,10 @@ class VoiceTranscriber:
             # Fallback to CPU if GPU loading fails
             if self.device == "cuda":
                 logger.warning("Falling back to CPU mode")
+                config = get_transcription_config()
                 self.device = "cpu"
-                self.model_name = TranscriptionConfig.CPU_MODEL
-                self.compute_type = TranscriptionConfig.COMPUTE_TYPE_CPU
+                self.model_name = config.models.cpu_model
+                self.compute_type = config.performance.compute_type_cpu
                 self.model = WhisperModel(
                     self.model_name,
                     device=self.device,
@@ -200,12 +193,15 @@ class VoiceTranscriber:
         start_time = time.time()
 
         try:
+            # Get configuration
+            config = get_transcription_config()
+            
             # Perform transcription with optimized settings
             # For mixed language: omit language parameter to let model detect per segment
             transcribe_params = {
-                "beam_size": TranscriptionConfig.BEAM_SIZE,
-                "temperature": TranscriptionConfig.TEMPERATURE,
-                "vad_filter": TranscriptionConfig.VAD_FILTER,
+                "beam_size": config.performance.beam_size,
+                "temperature": config.performance.temperature,
+                "vad_filter": config.performance.vad_filter,
             }
 
             # Apply centralized multilingual configuration if available
@@ -214,13 +210,15 @@ class VoiceTranscriber:
             else:
                 # Fallback to default multilingual settings
                 transcribe_params.update({
-                    "task": "transcribe",  # Explicitly transcribe (don't translate)
-                    "multilingual": True   # Enable proper multilingual handling
+                    "task": config.performance.task,
+                    "multilingual": config.performance.multilingual
                 })
 
             # Only add language if explicitly specified (not auto-detect)
             if language:
                 transcribe_params["language"] = language
+            elif config.language:
+                transcribe_params["language"] = config.language
 
             segments, info = self.model.transcribe(str(audio_path), **transcribe_params)
 

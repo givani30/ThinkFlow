@@ -45,9 +45,9 @@ class LiveVoiceCaptureProvider(VoiceCommon):
     
     def capture_live(
         self,
-        max_duration: float = 300.0,
-        silence_timeout: float = 2.5,
-        chunk_duration: float = 1.5,
+        max_duration: float = None,
+        silence_timeout: float = None,
+        chunk_duration: float = None,
         language: Optional[str] = None,
         parent_id: Optional[str] = None,
         device: str = "desktop",
@@ -71,6 +71,19 @@ class LiveVoiceCaptureProvider(VoiceCommon):
         Returns:
             CaptureResult containing the final transcribed thought
         """
+        # Get configuration defaults
+        from ...config import get_config
+        config = get_config()
+        
+        if max_duration is None:
+            max_duration = config.cli.max_duration
+        if silence_timeout is None:
+            silence_timeout = config.live_capture.silence_timeout
+        if chunk_duration is None:
+            chunk_duration = config.live_capture.chunk_duration
+        if language is None:
+            language = config.voice.language
+        
         if not SOUNDDEVICE_AVAILABLE:
             console = Console()
             console.print("⚠️ [yellow]Using fallback mode - live capture may be less responsive[/yellow]")
@@ -81,8 +94,8 @@ class LiveVoiceCaptureProvider(VoiceCommon):
         console.print("🎤 [bold blue][MIC] Starting live voice capture...[/bold blue]")
         
         # Set up audio parameters
-        samplerate = 16000  # Whisper requires 16kHz
-        channels = 1
+        samplerate = config.audio.sample_rate
+        channels = config.audio.channels
         q = queue.Queue()
         all_frames = []
         silent_chunks = 0
