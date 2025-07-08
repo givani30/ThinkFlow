@@ -6,8 +6,8 @@ import pytest
 from datetime import datetime
 from sqlmodel import SQLModel, create_engine, Session, select
 
-from src.thinkflow.storage.models import Thought
-from src.thinkflow.storage.repository import add_thought, get_thoughts
+from thinkflow.storage.models import Thought
+from thinkflow.storage.repository import add_thought, get_thoughts
 
 
 class TestThoughtRepository:

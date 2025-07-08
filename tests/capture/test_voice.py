@@ -9,7 +9,7 @@ import numpy as np
 from unittest.mock import Mock, patch, MagicMock
 from pathlib import Path
 
-from src.thinkflow.capture.voice import VoiceCaptureProvider
+from thinkflow.capture.voice import VoiceCaptureProvider
 
 
 class TestVoiceCaptureProvider:

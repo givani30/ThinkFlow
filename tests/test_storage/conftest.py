@@ -5,7 +5,7 @@ Shared fixtures for storage tests.
 import pytest
 from sqlmodel import SQLModel, create_engine, Session
 
-from src.thinkflow.storage.models import Thought
+from thinkflow.storage.models import Thought
 
 
 @pytest.fixture

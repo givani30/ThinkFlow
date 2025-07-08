@@ -10,8 +10,8 @@ from datetime import datetime
 from sqlmodel import SQLModel, create_engine, Session
 from contextlib import contextmanager
 
-from src.thinkflow.storage.models import Thought
-from src.thinkflow.storage.repository import ThoughtRepository
+from thinkflow.storage.models import Thought
+from thinkflow.storage.repository import ThoughtRepository
 
 
 class TestThoughtRepositoryNew:

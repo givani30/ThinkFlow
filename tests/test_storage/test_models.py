@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime
 from sqlmodel import SQLModel, create_engine, Session, select
 
-from src.thinkflow.storage.models import Thought
+from thinkflow.storage.models import Thought
 
 
 class TestThoughtModel:

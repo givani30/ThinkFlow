@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 from unittest.mock import patch, mock_open
 
-from src.thinkflow.config import (
+from thinkflow.config import (
     ConfigManager, 
     ThinkFlowConfig,
     DatabaseConfig,

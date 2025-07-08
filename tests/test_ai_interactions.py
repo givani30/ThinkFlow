@@ -9,8 +9,8 @@ import os
 from sqlmodel import SQLModel, create_engine, Session
 from datetime import datetime
 
-from src.thinkflow.storage.models import Thought, AIInteraction
-from src.thinkflow.storage.repository import ThoughtRepository
+from thinkflow.storage.models import Thought, AIInteraction
+from thinkflow.storage.repository import ThoughtRepository
 
 
 class TestAIInteractions:

@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch, MagicMock
 from pathlib import Path
 from typer.testing import CliRunner
 
-from src.thinkflow.cli import app
+from thinkflow.cli import app
 
 
 class TestCLIIntegration:
@@ -22,25 +22,28 @@ class TestCLIIntegration:
     
     def test_cli_capture_text_success(self):
         """Test successful text capture via CLI"""
-        with patch('src.thinkflow.cli.get_session') as mock_session, \
-             patch('src.thinkflow.cli.add_thought') as mock_add_thought:
+        with patch('thinkflow.cli.get_db_session') as mock_session, \
+             patch('thinkflow.cli.thought_repo') as mock_repo:
             
-            # Mock database operations
+            # Mock database session context manager
             mock_session_obj = MagicMock()
-            mock_session_obj.__enter__ = Mock(return_value=mock_session_obj)
-            mock_session_obj.__exit__ = Mock(return_value=None)
-            mock_session.return_value.__next__.return_value = mock_session_obj
+            mock_session.return_value.__enter__.return_value = mock_session_obj
+            mock_session.return_value.__exit__.return_value = None
             
+            # Mock repository response
             mock_thought = Mock()
             mock_thought.content = "Test thought"
-            mock_add_thought.return_value = mock_thought
+            mock_repo.add_thought.return_value = mock_thought
             
             # Run CLI command
             result = self.runner.invoke(app, ["capture", "Test thought"])
             
+            # Verify success
             assert result.exit_code == 0
-            assert "Thought captured: Test thought" in result.stdout
-            mock_add_thought.assert_called_once()
+            assert "✅ Thought captured: Test thought" in result.stdout
+            mock_repo.add_thought.assert_called_once_with(
+                mock_session_obj, content="Test thought", source="text", device="desktop"
+            )
     
     def test_cli_capture_empty_text(self):
         """Test text capture with empty content"""
@@ -75,19 +78,19 @@ class TestCLIIntegration:
         audio_path = self.create_test_audio_file()
         
         try:
-            with patch('src.thinkflow.cli.get_session') as mock_session, \
-                 patch('src.thinkflow.cli.add_thought') as mock_add_thought, \
-                 patch('src.thinkflow.cli.VoiceCaptureProvider') as mock_provider_class:
+            with patch('thinkflow.cli.get_db_session') as mock_session, \
+                 patch('thinkflow.cli.thought_repo') as mock_thought_repo, \
+                 patch('thinkflow.cli.VoiceCaptureProvider') as mock_provider_class:
                 
-                # Mock database operations
+                # Mock database session context manager
                 mock_session_obj = MagicMock()
-                mock_session_obj.__enter__ = Mock(return_value=mock_session_obj)
-                mock_session_obj.__exit__ = Mock(return_value=None)
-                mock_session.return_value.__next__.return_value = mock_session_obj
+                mock_session.return_value.__enter__.return_value = mock_session_obj
+                mock_session.return_value.__exit__.return_value = None
                 
+                # Mock repository response
                 mock_thought = Mock()
                 mock_thought.content = "Transcribed text"
-                mock_add_thought.return_value = mock_thought
+                mock_thought_repo.add_thought.return_value = mock_thought
                 
                 # Mock voice provider
                 mock_provider = Mock()
@@ -111,9 +114,9 @@ class TestCLIIntegration:
                 result = self.runner.invoke(app, ["voice-file", audio_path])
                 
                 assert result.exit_code == 0
-                assert "Audio file thought captured: Transcribed text" in result.stdout
+                assert "✅ Audio file thought captured: Transcribed text" in result.stdout
                 assert "Language: en" in result.stdout
-                mock_add_thought.assert_called_once()
+                mock_thought_repo.add_thought.assert_called_once()
                 
         finally:
             Path(audio_path).unlink()
@@ -128,7 +131,7 @@ class TestCLIIntegration:
     def test_cli_voice_missing_dependencies(self):
         """Test voice commands with missing dependencies"""
         # Mock the VoiceCaptureProvider to simulate missing dependencies
-        with patch('src.thinkflow.cli.VoiceCaptureProvider') as mock_provider_class:
+        with patch('thinkflow.cli.VoiceCaptureProvider') as mock_provider_class:
             mock_provider = Mock()
             
             # Mock get_model_info to return basic info
@@ -155,18 +158,17 @@ class TestCLIIntegration:
         audio_path = self.create_test_audio_file()
         
         try:
-            with patch('src.thinkflow.cli.get_session') as mock_session, \
-                 patch('src.thinkflow.cli.add_thought') as mock_add_thought, \
-                 patch('src.thinkflow.cli.VoiceCaptureProvider') as mock_provider_class:
+            with patch('thinkflow.cli.get_db_session') as mock_session, \
+                 patch('thinkflow.cli.thought_repo') as mock_thought_repo, \
+                 patch('thinkflow.cli.VoiceCaptureProvider') as mock_provider_class:
                 
                 # Mock setup
                 mock_session_obj = MagicMock()
-                mock_session_obj.__enter__ = Mock(return_value=mock_session_obj)
-                mock_session_obj.__exit__ = Mock(return_value=None)
-                mock_session.return_value.__next__.return_value = mock_session_obj
+                mock_session.return_value.__enter__.return_value = mock_session_obj
+                mock_session.return_value.__exit__.return_value = None
                 mock_thought = Mock()
                 mock_thought.content = "Dutch text"
-                mock_add_thought.return_value = mock_thought
+                mock_thought_repo.add_thought.return_value = mock_thought
                 
                 # Mock voice provider
                 mock_provider = Mock()
@@ -253,27 +255,28 @@ class TestCLIEdgeCases:
     
     def test_cli_capture_special_characters(self):
         """Test text capture with special characters"""
-        with patch('src.thinkflow.cli.get_session') as mock_session, \
-             patch('src.thinkflow.cli.add_thought') as mock_add_thought:
+        with patch('thinkflow.cli.get_db_session') as mock_session, \
+             patch('thinkflow.cli.thought_repo') as mock_thought_repo:
             
             mock_session_obj = MagicMock()
-            mock_session_obj.__enter__ = Mock(return_value=mock_session_obj)
-            mock_session_obj.__exit__ = Mock(return_value=None)
-            mock_session.return_value.__next__.return_value = mock_session_obj
+            mock_session.return_value.__enter__.return_value = mock_session_obj
+            mock_session.return_value.__exit__.return_value = None
             
             mock_thought = Mock()
             special_text = "Test with émojis 🎤 and spëcial chars àáâã"
             mock_thought.content = special_text
-            mock_add_thought.return_value = mock_thought
+            mock_thought_repo.add_thought.return_value = mock_thought
             
             result = self.runner.invoke(app, ["capture", special_text])
             
             assert result.exit_code == 0
-            mock_add_thought.assert_called_once()
+            mock_thought_repo.add_thought.assert_called_once_with(
+                mock_session_obj, content=special_text, source="text", device="desktop"
+            )
     
     def test_cli_database_error_handling(self):
         """Test CLI handling of database errors"""
-        with patch('src.thinkflow.cli.get_session') as mock_session:
+        with patch('thinkflow.cli.get_db_session') as mock_session:
             mock_session.side_effect = Exception("Database connection failed")
             
             result = self.runner.invoke(app, ["capture", "Test"])
@@ -292,29 +295,30 @@ class TestCLIFullWorkflow:
     
     def test_complete_text_workflow(self):
         """Test complete text capture workflow"""
-        with patch('src.thinkflow.cli.get_session') as mock_session, \
-             patch('src.thinkflow.cli.add_thought') as mock_add_thought:
+        with patch('thinkflow.cli.get_db_session') as mock_session, \
+             patch('thinkflow.cli.thought_repo') as mock_thought_repo:
             
             # Mock successful database operations
             mock_session_obj = MagicMock()
-            mock_session_obj.__enter__ = Mock(return_value=mock_session_obj)
-            mock_session_obj.__exit__ = Mock(return_value=None)
-            mock_session.return_value.__next__.return_value = mock_session_obj
+            mock_session.return_value.__enter__.return_value = mock_session_obj
+            mock_session.return_value.__exit__.return_value = None
             
             mock_thought = Mock()
             mock_thought.content = "Complete workflow test"
             mock_thought.id = "test-id-123"
-            mock_add_thought.return_value = mock_thought
+            mock_thought_repo.add_thought.return_value = mock_thought
             
             # Run command
             result = self.runner.invoke(app, ["capture", "Complete workflow test"])
             
             # Verify success
             assert result.exit_code == 0
-            assert "Thought captured: Complete workflow test" in result.stdout
+            assert "✅ Thought captured: Complete workflow test" in result.stdout
             
             # Verify database interaction
-            mock_add_thought.assert_called_once()
-            captured_thought = mock_add_thought.call_args[0][1]
-            assert captured_thought.content == "Complete workflow test"
-            assert captured_thought.source == "text"
+            mock_thought_repo.add_thought.assert_called_once_with(
+                mock_session_obj, 
+                content="Complete workflow test", 
+                source="text", 
+                device="desktop"
+            )

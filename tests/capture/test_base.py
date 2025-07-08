@@ -6,8 +6,8 @@ import pytest
 from unittest.mock import Mock, patch
 from datetime import datetime
 
-from src.thinkflow.capture.base import BaseCaptureProvider, CaptureResult
-from src.thinkflow.storage.models import Thought
+from thinkflow.capture.base import BaseCaptureProvider, CaptureResult
+from thinkflow.storage.models import Thought
 
 
 class MockCaptureProvider(BaseCaptureProvider):

@@ -3,7 +3,7 @@ Unit tests for text capture provider functionality.
 """
 
 import pytest
-from src.thinkflow.capture.text import TextCaptureProvider
+from thinkflow.capture.text import TextCaptureProvider
 
 
 class TestTextCaptureProvider:
