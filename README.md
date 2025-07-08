@@ -119,25 +119,83 @@ thinkflow voice-file recording.wav --language auto
 - 📈 Performance metrics and quality indicators
 - ✏️ Interactive text editing and confirmation
 
-## 🔧 Configuration Options
+## 🔧 Configuration & Settings
 
-### Live Mode Options
+### 🎛️ **Centralized Configuration System**
+ThinkFlow features a comprehensive configuration system with multiple ways to customize your experience:
+
 ```bash
+# View current configuration
+thinkflow config show
+
+# Get specific setting
+thinkflow config get voice.models.gpu_model
+
+# Set configuration values (auto-saved)
+thinkflow config set voice.models.gpu_model "large-v3"
+thinkflow config set audio.sample_rate 22050
+
+# Reset to defaults
+thinkflow config reset --key voice.models.gpu_model
+thinkflow config reset  # Reset all (with confirmation)
+
+# Edit configuration file directly
+thinkflow config edit
+
+# Validate configuration
+thinkflow config validate
+```
+
+### 📁 **Configuration File Locations**
+Configuration files are searched in this order:
+1. `./thinkflow.config.yaml` (project directory)
+2. `~/.config/thinkflow/config.yaml` (user config)
+3. `~/.thinkflow/config.yaml` (legacy location)
+
+### 🌍 **Environment Variables**
+Override any setting with environment variables:
+```bash
+export THINKFLOW_DATABASE_URL="sqlite:///./custom.db"
+export THINKFLOW_VOICE_GPU_MODEL="large-v3"
+export THINKFLOW_AUDIO_SAMPLE_RATE="22050"
+export THINKFLOW_CLI_MAX_DURATION="600.0"
+export THINKFLOW_LOG_LEVEL="DEBUG"
+```
+
+### ⚙️ **Key Configuration Sections**
+- **`database`**: Database connection and settings
+- **`voice.models`**: Whisper model selection (GPU/CPU/live_gpu/live_cpu)
+- **`voice.performance`**: Transcription quality settings
+- **`audio`**: Audio capture parameters
+- **`live_capture`**: Live transcription behavior
+- **`cli`**: Default CLI command values
+- **`logging`**: Logging configuration
+
+### CLI Override Options
+All configuration defaults can be overridden per command:
+
+```bash
+# Live Mode Options
 thinkflow live \
   --silence-timeout 2.5 \    # Seconds of silence before auto-stop
   --chunk-duration 1.5 \     # Live transcription chunk size  
   --max-duration 300 \       # Maximum recording length
   --language nl \            # Force specific language
   --force-cpu                # Disable GPU acceleration
-```
 
-### Voice Mode Options  
-```bash
+# Voice Mode Options  
 thinkflow voice \
   --max-duration 600 \       # Maximum recording duration
   --language en \            # Language code or 'auto'
   --force-cpu                # Force CPU mode
 ```
+
+### 📋 **Configuration Hierarchy**
+Settings are loaded with this priority (highest to lowest):
+1. **CLI arguments** - Override everything for single command
+2. **Environment variables** - Persistent overrides  
+3. **Configuration file** - User customizations
+4. **Default values** - Built-in defaults
 
 ## 🏗️ Architecture
 

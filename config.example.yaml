@@ -15,7 +15,8 @@ voice:
   models:
     gpu_model: "large-v3-turbo"    # Whisper model for GPU
     cpu_model: "small"             # Whisper model for CPU fallback
-    live_model: "medium"           # Model for live transcription
+    live_gpu_model: "medium"       # Model for live transcription on GPU
+    live_cpu_model: "small"        # Model for live transcription on CPU
     force_cpu: false               # Force CPU even if GPU available
   
   performance:

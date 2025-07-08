@@ -171,7 +171,7 @@ Settings are loaded with this priority (highest to lowest):
 ### Key Configuration Sections
 
 - **`database`**: Database connection and settings
-- **`voice.models`**: Whisper model selection (GPU/CPU/live)
+- **`voice.models`**: Whisper model selection (GPU/CPU/live_gpu/live_cpu)
 - **`voice.performance`**: Transcription quality settings
 - **`audio`**: Audio capture parameters
 - **`live_capture`**: Live transcription behavior

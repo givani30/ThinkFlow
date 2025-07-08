@@ -25,7 +25,7 @@ except ImportError:
     sf = None
 
 from ..base import BaseCaptureProvider, CaptureResult
-from ...voice import VoiceTranscriber
+from ...voice import VoiceTranscriber, is_gpu_available
 from ...config import get_config
 
 
@@ -97,7 +97,11 @@ class VoiceCommon(BaseCaptureProvider):
         """Create a transcriber optimized for live transcription"""
         config = get_config()
         if model_size is None:
-            model_size = config.voice.models.live_model
+            # Choose appropriate live model based on actual hardware availability
+            if self.force_cpu or config.voice.models.force_cpu or not is_gpu_available():
+                model_size = config.voice.models.live_cpu_model
+            else:
+                model_size = config.voice.models.live_gpu_model
         
         live_transcriber = VoiceTranscriber(force_cpu=self.force_cpu, model_size=model_size)
         # Apply the same multilingual configuration as final transcriber

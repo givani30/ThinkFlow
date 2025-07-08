@@ -107,7 +107,7 @@ class LiveVoiceCaptureProvider(VoiceCommon):
         
         # Create and preload a faster transcriber for live transcription
         console.print("🔄 [blue]Preloading live transcription model...[/blue]")
-        live_transcriber = self._create_live_transcriber("medium")
+        live_transcriber = self._create_live_transcriber()
         
         # Force actual model loading by creating a tiny dummy audio file and transcribing it
         dummy_audio = np.zeros(int(samplerate * 0.1), dtype=np.float32)  # 0.1 second of silence
@@ -116,7 +116,7 @@ class LiveVoiceCaptureProvider(VoiceCommon):
             dummy_result = live_transcriber.transcribe_audio(f.name)
             Path(f.name).unlink()  # Clean up
         
-        console.print(f"✅ [green]Live model ready: medium on {dummy_result.get('device', 'unknown')}[/green]")
+        console.print(f"✅ [green]Live model ready: {dummy_result.get('model', 'unknown')} on {dummy_result.get('device', 'unknown')}[/green]")
         start_time = time.time()
         
         # Live display state

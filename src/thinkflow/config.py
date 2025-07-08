@@ -50,7 +50,8 @@ class VoiceModelConfig:
     """Voice model configuration"""
     gpu_model: str = "large-v3-turbo"
     cpu_model: str = "small"
-    live_model: str = "medium"
+    live_gpu_model: str = "medium"
+    live_cpu_model: str = "small"
     force_cpu: bool = False
 
 

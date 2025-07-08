@@ -40,7 +40,8 @@ class TestConfigStructure:
         config = VoiceModelConfig()
         assert config.gpu_model == "large-v3-turbo"
         assert config.cpu_model == "small"
-        assert config.live_model == "medium"
+        assert config.live_gpu_model == "medium"
+        assert config.live_cpu_model == "small"
         assert config.force_cpu is False
     
     def test_voice_performance_config_defaults(self):
