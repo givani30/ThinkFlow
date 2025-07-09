@@ -7,7 +7,7 @@ import pytest
 import tempfile
 import os
 from datetime import datetime
-from sqlmodel import SQLModel, create_engine, Session
+from sqlmodel import Session
 from contextlib import contextmanager
 
 from thinkflow.storage.models import Thought
@@ -18,15 +18,13 @@ class TestThoughtRepositoryNew:
     """Test cases for the new ThoughtRepository class"""
     
     def setup_method(self):
-        """Set up test fixtures with in-memory database and repository"""
-        self.engine = create_engine("sqlite:///:memory:", echo=False)
-        SQLModel.metadata.create_all(self.engine)
+        """Set up test fixtures with repository"""
         self.repo = ThoughtRepository()
     
     @contextmanager
-    def get_test_session(self):
+    def get_test_session(self, engine):
         """Test context manager that mimics the real get_db_session"""
-        session = Session(self.engine)
+        session = Session(engine)
         try:
             yield session
             session.commit()
@@ -36,9 +34,9 @@ class TestThoughtRepositoryNew:
         finally:
             session.close()
     
-    def test_add_thought_basic(self):
+    def test_add_thought_basic(self, engine):
         """Test adding a basic thought using new repository"""
-        with self.get_test_session() as session:
+        with self.get_test_session(engine) as session:
             result = self.repo.add_thought(
                 session, 
                 content="Test thought", 
@@ -55,9 +53,9 @@ class TestThoughtRepositoryNew:
             # Verify the thought was actually saved (session refresh should work)
             assert result.id is not None
     
-    def test_add_thought_with_all_fields(self):
+    def test_add_thought_with_all_fields(self, engine):
         """Test adding a thought with all fields populated"""
-        with self.get_test_session() as session:
+        with self.get_test_session(engine) as session:
             result = self.repo.add_thought(
                 session,
                 content="Complete thought",
@@ -70,21 +68,21 @@ class TestThoughtRepositoryNew:
             assert result.device == "mobile"
             assert isinstance(result.timestamp, datetime)
     
-    def test_get_all_thoughts_empty(self):
+    def test_get_all_thoughts_empty(self, engine):
         """Test getting all thoughts from empty database"""
-        with self.get_test_session() as session:
+        with self.get_test_session(engine) as session:
             thoughts = self.repo.get_all_thoughts(session)
             assert len(thoughts) == 0
     
-    def test_get_all_thoughts_ordered(self):
+    def test_get_all_thoughts_ordered(self, engine):
         """Test that get_all_thoughts returns thoughts in timestamp desc order"""
-        with self.get_test_session() as session:
+        with self.get_test_session(engine) as session:
             # Add thoughts
             thought1 = self.repo.add_thought(session, "First thought", "text")
             thought2 = self.repo.add_thought(session, "Second thought", "voice")
             thought3 = self.repo.add_thought(session, "Third thought", "text")
             
-        with self.get_test_session() as session:
+        with self.get_test_session(engine) as session:
             thoughts = self.repo.get_all_thoughts(session)
             
             assert len(thoughts) == 3
@@ -94,14 +92,14 @@ class TestThoughtRepositoryNew:
             assert "Second thought" in contents
             assert "First thought" in contents
     
-    def test_get_thoughts_with_limit(self):
+    def test_get_thoughts_with_limit(self, engine):
         """Test getting thoughts with limit"""
-        with self.get_test_session() as session:
+        with self.get_test_session(engine) as session:
             # Add 5 thoughts
             for i in range(5):
                 self.repo.add_thought(session, f"Thought {i}", "text")
         
-        with self.get_test_session() as session:
+        with self.get_test_session(engine) as session:
             # Test with limit
             limited = self.repo.get_thoughts(session, limit=3)
             assert len(limited) == 3
@@ -110,13 +108,13 @@ class TestThoughtRepositoryNew:
             all_thoughts = self.repo.get_thoughts(session)
             assert len(all_thoughts) == 5
     
-    def test_get_thought_by_id(self):
+    def test_get_thought_by_id(self, engine):
         """Test getting a specific thought by ID"""
-        with self.get_test_session() as session:
+        with self.get_test_session(engine) as session:
             thought = self.repo.add_thought(session, "Test thought", "text")
             thought_id = thought.id
         
-        with self.get_test_session() as session:
+        with self.get_test_session(engine) as session:
             found = self.repo.get_thought_by_id(session, thought_id)
             assert found is not None
             assert found.content == "Test thought"
@@ -126,16 +124,16 @@ class TestThoughtRepositoryNew:
             not_found = self.repo.get_thought_by_id(session, "non-existent-id")
             assert not_found is None
     
-    def test_search_thoughts(self):
+    def test_search_thoughts(self, engine):
         """Test searching thoughts by content"""
-        with self.get_test_session() as session:
+        with self.get_test_session(engine) as session:
             # Add various thoughts
             self.repo.add_thought(session, "Python programming tips", "text")
             self.repo.add_thought(session, "JavaScript best practices", "text")
             self.repo.add_thought(session, "Machine learning with Python", "voice")
             self.repo.add_thought(session, "Web development basics", "text")
         
-        with self.get_test_session() as session:
+        with self.get_test_session(engine) as session:
             # Search for Python
             python_thoughts = self.repo.search_thoughts(session, "Python")
             assert len(python_thoughts) == 2
@@ -152,18 +150,18 @@ class TestThoughtRepositoryNew:
             no_matches = self.repo.search_thoughts(session, "nonexistent")
             assert len(no_matches) == 0
     
-    def test_update_thought(self):
+    def test_update_thought(self, engine):
         """Test updating thought content"""
-        with self.get_test_session() as session:
+        with self.get_test_session(engine) as session:
             thought = self.repo.add_thought(session, "Original content", "text")
             thought_id = thought.id
         
-        with self.get_test_session() as session:
+        with self.get_test_session(engine) as session:
             # Update the thought
             success = self.repo.update_thought(session, thought_id, "Updated content")
             assert success is True
         
-        with self.get_test_session() as session:
+        with self.get_test_session(engine) as session:
             # Verify the update
             updated = self.repo.get_thought_by_id(session, thought_id)
             assert updated is not None
@@ -173,18 +171,18 @@ class TestThoughtRepositoryNew:
             no_update = self.repo.update_thought(session, "non-existent", "content")
             assert no_update is False
     
-    def test_delete_thought(self):
+    def test_delete_thought(self, engine):
         """Test deleting a thought"""
-        with self.get_test_session() as session:
+        with self.get_test_session(engine) as session:
             thought = self.repo.add_thought(session, "To be deleted", "text")
             thought_id = thought.id
         
-        with self.get_test_session() as session:
+        with self.get_test_session(engine) as session:
             # Delete the thought
             success = self.repo.delete_thought(session, thought_id)
             assert success is True
         
-        with self.get_test_session() as session:
+        with self.get_test_session(engine) as session:
             # Verify deletion
             deleted = self.repo.get_thought_by_id(session, thought_id)
             assert deleted is None
@@ -193,9 +191,9 @@ class TestThoughtRepositoryNew:
             no_delete = self.repo.delete_thought(session, "non-existent")
             assert no_delete is False
     
-    def test_transaction_rollback_simulation(self):
+    def test_transaction_rollback_simulation(self, engine):
         """Test that repository doesn't commit - context manager handles it"""
-        with self.get_test_session() as session:
+        with self.get_test_session(engine) as session:
             # Add a thought
             thought = self.repo.add_thought(session, "Test thought", "text")
             thought_id = thought.id
@@ -205,13 +203,13 @@ class TestThoughtRepositoryNew:
             assert found is not None
         
         # In a new session, it should still exist (was committed by context manager)
-        with self.get_test_session() as session:
+        with self.get_test_session(engine) as session:
             found = self.repo.get_thought_by_id(session, thought_id)
             assert found is not None
     
-    def test_multiple_operations_in_single_transaction(self):
+    def test_multiple_operations_in_single_transaction(self, engine):
         """Test multiple repository operations in a single transaction"""
-        with self.get_test_session() as session:
+        with self.get_test_session(engine) as session:
             # Add multiple thoughts
             thought1 = self.repo.add_thought(session, "First", "text")
             thought2 = self.repo.add_thought(session, "Second", "voice")
@@ -237,17 +235,15 @@ class TestDatabaseContextManager:
         # Use temporary file for testing context manager
         self.db_fd, self.db_path = tempfile.mkstemp(suffix='.db')
         os.close(self.db_fd)
-        self.engine = create_engine(f"sqlite:///{self.db_path}", echo=False)
-        SQLModel.metadata.create_all(self.engine)
     
     def teardown_method(self):
         """Clean up test database"""
         os.unlink(self.db_path)
     
     @contextmanager
-    def get_test_db_session(self):
+    def get_test_db_session(self, engine):
         """Test version of get_db_session for testing"""
-        session = Session(self.engine)
+        session = Session(engine)
         try:
             yield session
             session.commit()
@@ -257,27 +253,27 @@ class TestDatabaseContextManager:
         finally:
             session.close()
     
-    def test_context_manager_commit_on_success(self):
+    def test_context_manager_commit_on_success(self, engine):
         """Test that context manager commits on successful operations"""
         repo = ThoughtRepository()
         
         # Add thought in one transaction
-        with self.get_test_db_session() as session:
+        with self.get_test_db_session(engine) as session:
             thought = repo.add_thought(session, "Test commit", "text")
             thought_id = thought.id
         
         # Verify it persists in a new transaction
-        with self.get_test_db_session() as session:
+        with self.get_test_db_session(engine) as session:
             found = repo.get_thought_by_id(session, thought_id)
             assert found is not None
             assert found.content == "Test commit"
     
-    def test_context_manager_rollback_on_exception(self):
+    def test_context_manager_rollback_on_exception(self, engine):
         """Test that context manager rolls back on exceptions"""
         repo = ThoughtRepository()
         
         try:
-            with self.get_test_db_session() as session:
+            with self.get_test_db_session(engine) as session:
                 # Add a thought
                 thought = repo.add_thought(session, "Will be rolled back", "text")
                 thought_id = thought.id
@@ -293,7 +289,7 @@ class TestDatabaseContextManager:
             pass  # Expected
         
         # Verify the thought was rolled back
-        with self.get_test_db_session() as session:
+        with self.get_test_db_session(engine) as session:
             all_thoughts = repo.get_all_thoughts(session)
             assert len(all_thoughts) == 0
 
@@ -305,10 +301,8 @@ class TestDatabaseContextManager:
     ("Long thought content with multiple words and sentences", "text", "desktop"),
     ("", "text", "desktop"),  # Edge case: empty content
 ])
-def test_add_thought_parametrized(content, source, device):
+def test_add_thought_parametrized(engine, content, source, device):
     """Parametrized test for adding thoughts with various inputs"""
-    engine = create_engine("sqlite:///:memory:", echo=False)
-    SQLModel.metadata.create_all(engine)
     repo = ThoughtRepository()
     
     with Session(engine) as session:

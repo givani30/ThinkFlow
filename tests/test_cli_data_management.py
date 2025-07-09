@@ -8,7 +8,7 @@ import tempfile
 import os
 from unittest.mock import patch, MagicMock
 from typer.testing import CliRunner
-from sqlmodel import SQLModel, create_engine, Session
+from sqlmodel import Session
 
 from thinkflow.cli import app
 from thinkflow.storage.models import Thought
@@ -19,28 +19,22 @@ class TestDataManagementCLI:
     """Test cases for the new data management CLI commands"""
     
     def setup_method(self):
-        """Set up test fixtures with temporary database"""
-        # Create temporary database
-        self.db_fd, self.db_path = tempfile.mkstemp(suffix='.db')
-        os.close(self.db_fd)
-        self.engine = create_engine(f"sqlite:///{self.db_path}", echo=False)
-        SQLModel.metadata.create_all(self.engine)
-        
-        # Set up test data
+        """Set up test fixtures with repository"""
         self.repo = ThoughtRepository()
         self.runner = CliRunner()
         
-        # Add some test thoughts
-        with Session(self.engine) as session:
-            self.repo.add_thought(session, "First test thought", "text", "desktop")
-            self.repo.add_thought(session, "Python programming tips", "voice", "mobile")
-            self.repo.add_thought(session, "Machine learning notes", "text", "desktop")
-            self.repo.add_thought(session, "JavaScript best practices", "voice", "desktop")
+    def _setup_test_thoughts(self, engine):
+        """Helper method to set up test thoughts"""
+        with Session(engine) as session:
+            self.repo.add_thought(session, "First test thought", "text")
+            self.repo.add_thought(session, "Python programming tips", "voice")
+            self.repo.add_thought(session, "Machine learning notes", "text")
+            self.repo.add_thought(session, "JavaScript best practices", "voice")
             session.commit()
     
     def teardown_method(self):
         """Clean up test database"""
-        os.unlink(self.db_path)
+        pass
     
     @patch('thinkflow.cli.get_db_session')
     def test_list_command_with_thoughts(self, mock_get_session):

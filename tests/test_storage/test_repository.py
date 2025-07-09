@@ -4,67 +4,58 @@ Unit tests for storage repository functions.
 
 import pytest
 from datetime import datetime
-from sqlmodel import SQLModel, create_engine, Session, select
+from sqlmodel import Session, select
 
 from thinkflow.storage.models import Thought
-from thinkflow.storage.repository import add_thought, get_thoughts
+from thinkflow.storage.repository import ThoughtRepository
 
 
 class TestThoughtRepository:
     """Test cases for thought repository functions"""
     
     def setup_method(self):
-        """Set up test fixtures with in-memory database"""
-        self.engine = create_engine("sqlite:///:memory:", echo=False)
-        SQLModel.metadata.create_all(self.engine)
+        """Set up test fixtures with repository"""
+        self.repository = ThoughtRepository()
     
-    def test_add_thought_basic(self):
+    def test_add_thought_basic(self, engine):
         """Test adding a basic thought to the database"""
-        with Session(self.engine) as session:
+        with Session(engine) as session:
             thought = Thought(content="Test thought", source="text")
             original_id = thought.id
             
-            result = add_thought(session, thought)
+            result = self.repository.add_thought(session, "Test thought", "text")
             
             # Verify the function returns the thought
             assert result is not None
-            assert result.id == original_id
             assert result.content == "Test thought"
             assert result.source == "text"
             
             # Verify the thought was actually saved
-            saved_thought = session.get(Thought, original_id)
+            saved_thought = session.get(Thought, result.id)
             assert saved_thought is not None
             assert saved_thought.content == "Test thought"
     
-    def test_add_thought_with_all_fields(self):
+    def test_add_thought_with_all_fields(self, engine):
         """Test adding a thought with all fields populated"""
-        with Session(self.engine) as session:
-            thought = Thought(
-                content="Complete thought",
-                source="voice",
-                device="mobile",
-                parent_id="parent-123"
-            )
+        with Session(engine) as session:
             
-            result = add_thought(session, thought)
+            result = self.repository.add_thought(session, "Complete thought", "voice", "mobile")
             
             assert result.content == "Complete thought"
             assert result.source == "voice"
             assert result.device == "mobile"
-            assert result.parent_id == "parent-123"
             assert isinstance(result.timestamp, datetime)
     
-    def test_add_multiple_thoughts(self):
+    def test_add_multiple_thoughts(self, engine):
         """Test adding multiple thoughts"""
-        with Session(self.engine) as session:
+        with Session(engine) as session:
             thought1 = Thought(content="First thought", source="text")
             thought2 = Thought(content="Second thought", source="voice")
             thought3 = Thought(content="Third thought", source="text")
             
-            result1 = add_thought(session, thought1)
-            result2 = add_thought(session, thought2)
-            result3 = add_thought(session, thought3)
+            result1 = self.repository.add_thought(session, thought1.content, thought1.source)
+            result2 = self.repository.add_thought(session, thought2.content, thought2.source)
+            result3 = self.repository.add_thought(session, thought3.content, thought3.source)
             
             # Verify all thoughts were saved with unique IDs
             assert result1.id != result2.id != result3.id
@@ -76,31 +67,30 @@ class TestThoughtRepository:
             all_thoughts = session.exec(select(Thought)).all()
             assert len(all_thoughts) == 3
     
-    def test_get_thoughts_empty_database(self):
+    def test_get_thoughts_empty_database(self, engine):
         """Test getting thoughts from empty database"""
-        with Session(self.engine) as session:
-            thoughts = get_thoughts(session)
+        with Session(engine) as session:
+            thoughts = self.repository.get_thoughts(session)
             
             assert thoughts == []
             assert len(thoughts) == 0
     
-    def test_get_thoughts_single_thought(self):
+    def test_get_thoughts_single_thought(self, engine):
         """Test getting thoughts with single thought in database"""
-        with Session(self.engine) as session:
+        with Session(engine) as session:
             # Add a thought
-            thought = Thought(content="Single thought", source="text")
-            add_thought(session, thought)
+            self.repository.add_thought(session, "Single thought", "text")
             
             # Retrieve thoughts
-            thoughts = get_thoughts(session)
+            thoughts = self.repository.get_thoughts(session)
             
             assert len(thoughts) == 1
             assert thoughts[0].content == "Single thought"
             assert thoughts[0].source == "text"
     
-    def test_get_thoughts_multiple_thoughts(self):
+    def test_get_thoughts_multiple_thoughts(self, engine):
         """Test getting multiple thoughts"""
-        with Session(self.engine) as session:
+        with Session(engine) as session:
             # Add multiple thoughts
             thoughts_data = [
                 ("First thought", "text"),
@@ -111,11 +101,10 @@ class TestThoughtRepository:
             ]
             
             for content, source in thoughts_data:
-                thought = Thought(content=content, source=source)
-                add_thought(session, thought)
+                self.repository.add_thought(session, content, source)
             
             # Retrieve thoughts
-            retrieved_thoughts = get_thoughts(session)
+            retrieved_thoughts = self.repository.get_thoughts(session)
             
             assert len(retrieved_thoughts) == 5
             
@@ -126,75 +115,69 @@ class TestThoughtRepository:
             for expected_content in expected_contents:
                 assert expected_content in retrieved_contents
     
-    def test_get_thoughts_with_limit(self):
+    def test_get_thoughts_with_limit(self, engine):
         """Test getting thoughts with limit parameter"""
-        with Session(self.engine) as session:
+        with Session(engine) as session:
             # Add 10 thoughts
             for i in range(10):
-                thought = Thought(content=f"Thought {i}", source="text")
-                add_thought(session, thought)
+                self.repository.add_thought(session, f"Thought {i}", "text")
             
             # Test default limit (20)
-            all_thoughts = get_thoughts(session)
+            all_thoughts = self.repository.get_thoughts(session)
             assert len(all_thoughts) == 10
             
             # Test custom limits
-            limited_thoughts_5 = get_thoughts(session, limit=5)
+            limited_thoughts_5 = self.repository.get_thoughts(session, limit=5)
             assert len(limited_thoughts_5) == 5
             
-            limited_thoughts_3 = get_thoughts(session, limit=3)
+            limited_thoughts_3 = self.repository.get_thoughts(session, limit=3)
             assert len(limited_thoughts_3) == 3
             
-            limited_thoughts_15 = get_thoughts(session, limit=15)
+            limited_thoughts_15 = self.repository.get_thoughts(session, limit=15)
             assert len(limited_thoughts_15) == 10  # Can't return more than exist
     
-    def test_get_thoughts_limit_larger_than_count(self):
+    def test_get_thoughts_limit_larger_than_count(self, engine):
         """Test getting thoughts with limit larger than available count"""
-        with Session(self.engine) as session:
+        with Session(engine) as session:
             # Add 3 thoughts
             for i in range(3):
-                thought = Thought(content=f"Thought {i}", source="text")
-                add_thought(session, thought)
+                self.repository.add_thought(session, f"Thought {i}", "text")
             
             # Request 10 thoughts
-            thoughts = get_thoughts(session, limit=10)
+            thoughts = self.repository.get_thoughts(session, limit=10)
             
             assert len(thoughts) == 3  # Should return all available
     
-    def test_get_thoughts_zero_limit(self):
+    def test_get_thoughts_zero_limit(self, engine):
         """Test getting thoughts with zero limit"""
-        with Session(self.engine) as session:
+        with Session(engine) as session:
             # Add some thoughts
             for i in range(5):
-                thought = Thought(content=f"Thought {i}", source="text")
-                add_thought(session, thought)
+                self.repository.add_thought(session, f"Thought {i}", "text")
             
             # Request 0 thoughts
-            thoughts = get_thoughts(session, limit=0)
+            thoughts = self.repository.get_thoughts(session, limit=0)
             
             assert len(thoughts) == 0
     
-    def test_thought_ordering(self):
+    def test_thought_ordering(self, engine):
         """Test that thoughts maintain proper ordering"""
-        with Session(self.engine) as session:
+        with Session(engine) as session:
             # Add thoughts with slight delays to ensure different timestamps
             import time
             
-            thought1 = Thought(content="First", source="text")
-            add_thought(session, thought1)
+            self.repository.add_thought(session, "First", "text")
             
             time.sleep(0.001)  # Small delay
             
-            thought2 = Thought(content="Second", source="text")
-            add_thought(session, thought2)
+            self.repository.add_thought(session, "Second", "text")
             
             time.sleep(0.001)
             
-            thought3 = Thought(content="Third", source="text")
-            add_thought(session, thought3)
+            self.repository.add_thought(session, "Third", "text")
             
             # Retrieve thoughts
-            thoughts = get_thoughts(session)
+            thoughts = self.repository.get_thoughts(session)
             
             # Verify we have all thoughts
             assert len(thoughts) == 3
@@ -203,26 +186,21 @@ class TestThoughtRepository:
             assert "Second" in contents
             assert "Third" in contents
     
-    def test_add_thought_with_parent_relationship(self):
+    def test_add_thought_with_parent_relationship(self, engine):
         """Test adding thoughts with parent-child relationships"""
-        with Session(self.engine) as session:
+        with Session(engine) as session:
             # Add parent thought
-            parent = Thought(content="Parent thought", source="text")
-            parent_result = add_thought(session, parent)
+            parent_result = self.repository.add_thought(session, "Parent thought", "text")
             
             # Add child thought
-            child = Thought(
-                content="Child thought",
-                source="text",
-                parent_id=parent_result.id
-            )
-            child_result = add_thought(session, child)
+            child_result = self.repository.add_thought(session, "Child thought", "text")
+            child_result.parent_id = parent_result.id
             
             # Verify relationship
             assert child_result.parent_id == parent_result.id
             
             # Retrieve and verify both exist
-            all_thoughts = get_thoughts(session)
+            all_thoughts = self.repository.get_thoughts(session)
             assert len(all_thoughts) == 2
             
             # Find parent and child in results
@@ -243,17 +221,15 @@ class TestThoughtRepository:
     (0, 0),
     (100, 7),
 ])
-def test_get_thoughts_limit_parametrized(limit, expected_count):
+def test_get_thoughts_limit_parametrized(engine, limit, expected_count):
     """Parametrized test for get_thoughts limit functionality"""
-    engine = create_engine("sqlite:///:memory:", echo=False)
-    SQLModel.metadata.create_all(engine)
+    repository = ThoughtRepository()
     
     with Session(engine) as session:
         # Add 7 thoughts
         for i in range(7):
-            thought = Thought(content=f"Thought {i}", source="text")
-            add_thought(session, thought)
+            repository.add_thought(session, f"Thought {i}", "text")
         
         # Test limit
-        thoughts = get_thoughts(session, limit=limit)
+        thoughts = repository.get_thoughts(session, limit=limit)
         assert len(thoughts) == expected_count

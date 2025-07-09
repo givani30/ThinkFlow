@@ -84,8 +84,7 @@ class TestVoiceCaptureProvider:
                 "device": "cpu"
             }
             
-            with patch.object(self.provider, '_get_transcriber', return_value=mock_transcriber), \
-                 patch.object(self.provider, '_get_user_confirmation', return_value="Hello world"):
+            with patch.object(self.provider, '_get_transcriber', return_value=mock_transcriber):
                 # Test capture
                 result = self.provider.capture_from_file(audio_path)
                 
@@ -118,8 +117,7 @@ class TestVoiceCaptureProvider:
                 "device": "cpu"
             }
             
-            with patch.object(self.provider, '_get_transcriber', return_value=mock_transcriber), \
-                 patch.object(self.provider, '_get_user_confirmation', return_value=None):
+            with patch.object(self.provider, '_get_transcriber', return_value=mock_transcriber):
                 result = self.provider.capture_from_file(audio_path)
                 
                 assert result.success is False
@@ -137,8 +135,7 @@ class TestVoiceCaptureProvider:
             mock_transcriber = Mock()
             mock_transcriber.transcribe_audio.side_effect = Exception("Transcription failed")
             
-            with patch.object(self.provider, '_get_transcriber', return_value=mock_transcriber), \
-                 patch.object(self.provider, '_get_user_confirmation', return_value=None):
+            with patch.object(self.provider, '_get_transcriber', return_value=mock_transcriber):
                 result = self.provider.capture_from_file(audio_path)
                 
                 assert result.success is False
@@ -209,8 +206,7 @@ class TestVoiceCaptureProviderIntegration:
                 "device": "cpu"
             }
             
-            with patch.object(self.provider, '_get_transcriber', return_value=mock_transcriber), \
-                 patch.object(self.provider, '_get_user_confirmation', return_value="Test transcription"):
+            with patch.object(self.provider, '_get_transcriber', return_value=mock_transcriber):
                 result = self.provider.capture_from_file(audio_path)
                 
                 # Check all expected metadata fields
