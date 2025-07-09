@@ -1,26 +1,72 @@
 """
 AI integration module for ThinkFlow.
-Provides simple CLI LLM wrapper for MVP implementation.
+Provides simple CLI LLM wrapper for MVP implementation with prompt presets.
 """
 
 import subprocess
 import logging
-from typing import Optional
 
 logger = logging.getLogger(__name__)
 
 
-def get_ai_response(prompt: str, provider: str = 'gemini') -> Optional[str]:
+# Prompt preset templates
+PROMPT_PRESETS = {
+    'enhance': {
+        'template': "Enhance this thought with actionable suggestions and expand on the key ideas: {content}",
+        'description': "Enhance a thought with AI suggestions and actionable items"
+    },
+    'critique': {
+        'template': "Provide constructive criticism and identify potential issues or improvements for this thought: {content}",
+        'description': "Critique a thought and suggest improvements"
+    },
+    'summarize': {
+        'template': "Summarize this thought in 1-2 sentences, capturing the main idea: {content}",
+        'description': "Summarize a thought concisely"
+    },
+    'default': {
+        'template': "{content}",
+        'description': "Pass content directly without modification"
+    }
+}
+
+
+def get_preset_names() -> list[str]:
+    """Get list of available preset names."""
+    return list(PROMPT_PRESETS.keys())
+
+
+def get_preset_description(preset_name: str) -> str | None:
+    """Get description for a specific preset."""
+    preset = PROMPT_PRESETS.get(preset_name)
+    return preset['description'] if preset else None
+
+
+def get_ai_response(content: str, provider: str = 'gemini', preset: str = 'default') -> str | None:
     """
-    Get AI response using CLI LLM tools.
+    Get AI response using CLI LLM tools with preset support.
     
     Args:
-        prompt: The prompt to send to the AI
+        content: The content to process (will be formatted with preset template)
         provider: CLI tool name ('gemini', 'claude', 'gpt', etc.)
+        preset: Name of the preset to use for formatting the prompt
     
     Returns:
         AI response text or None if failed
     """
+    # Get the preset configuration
+    preset_config = PROMPT_PRESETS.get(preset)
+    if not preset_config:
+        logger.error("Unknown preset: %s", preset)
+        return None
+    
+    # Format the content with the preset template
+    try:
+        prompt = preset_config['template'].format(content=content)
+    except KeyError as e:
+        logger.error("Preset template formatting error: %s", e)
+        return None
+    
+    # Execute the AI command
     try:
         result = subprocess.run(
             [provider, '-p', prompt],
@@ -32,21 +78,21 @@ def get_ai_response(prompt: str, provider: str = 'gemini') -> Optional[str]:
         if result.returncode == 0:
             return result.stdout.strip()
         else:
-            logger.error(f"AI command failed: {result.stderr}")
+            logger.error("AI command failed: %s", result.stderr)
             return None
             
     except subprocess.TimeoutExpired:
-        logger.error(f"AI command timed out after 30 seconds")
+        logger.error("AI command timed out after 30 seconds")
         return None
     except FileNotFoundError:
-        logger.error(f"CLI tool '{provider}' not found")
+        logger.error("CLI tool '%s' not found", provider)
         return None
     except Exception as e:
-        logger.error(f"Unexpected error calling AI: {e}")
+        logger.error("Unexpected error calling AI: %s", e)
         return None
 
 
-def summarize_thought(content: str, provider: str = 'gemini') -> Optional[str]:
+def summarize_thought(content: str, provider: str = 'gemini') -> str | None:
     """
     Summarize a thought using AI.
     
@@ -57,11 +103,10 @@ def summarize_thought(content: str, provider: str = 'gemini') -> Optional[str]:
     Returns:
         Summary text or None if failed
     """
-    prompt = f"Summarize this thought in 1-2 sentences: {content}"
-    return get_ai_response(prompt, provider)
+    return get_ai_response(content, provider, 'summarize')
 
 
-def enhance_thought(content: str, provider: str = 'gemini') -> Optional[str]:
+def enhance_thought(content: str, provider: str = 'gemini') -> str | None:
     """
     Enhance a thought with AI suggestions.
     
@@ -72,5 +117,18 @@ def enhance_thought(content: str, provider: str = 'gemini') -> Optional[str]:
     Returns:
         Enhanced thought or None if failed
     """
-    prompt = f"Enhance this thought with actionable suggestions: {content}"
-    return get_ai_response(prompt, provider)
+    return get_ai_response(content, provider, 'enhance')
+
+
+def critique_thought(content: str, provider: str = 'gemini') -> str | None:
+    """
+    Critique a thought and suggest improvements.
+    
+    Args:
+        content: The thought content to critique
+        provider: CLI tool name
+    
+    Returns:
+        Critique text or None if failed
+    """
+    return get_ai_response(content, provider, 'critique')
