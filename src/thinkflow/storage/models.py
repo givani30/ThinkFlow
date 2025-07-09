@@ -1,4 +1,4 @@
-from sqlmodel import SQLModel, Field
+from sqlmodel import Index, SQLModel, Field
 from datetime import datetime
 import uuid
 
@@ -13,6 +13,11 @@ class Thought(SQLModel, table=True, extend_existing=True):
 
 
 class AIInteraction(SQLModel, table=True, extend_existing=True):
+        # This is the correct, standard approach for composite indexes
+    __table_args__ = (
+        Index("idx_thought_interactions", "thought_id", "timestamp"),
+    )
+
     id: int = Field(primary_key=True, default=None)
     thought_id: str = Field(foreign_key="thought.id")
     prompt_template: str  # 'enhance', 'critique', 'custom_question', etc.
