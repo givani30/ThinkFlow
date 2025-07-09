@@ -19,6 +19,55 @@ class ThoughtRepository:
             select(Thought).order_by(Thought.timestamp.desc())
         ).all()
     
+    def get_thoughts_with_interactions(self, session: Session, limit: int = 20) -> list[dict]:
+        """Get thoughts with their AI interactions for display purposes."""
+        thoughts = self.get_thoughts(session, limit)
+        result = []
+        
+        for thought in thoughts:
+            interactions = self.get_interactions_for_thought(session, thought.id)
+            result.append({
+                'thought': thought,
+                'interactions': interactions
+            })
+        
+        return result
+    
+    def search_thoughts_with_interactions(self, session: Session, query: str) -> list[dict]:
+        """Search thoughts with their AI interactions for display purposes."""
+        thoughts = self.search_thoughts(session, query)
+        result = []
+        
+        for thought in thoughts:
+            interactions = self.get_interactions_for_thought(session, thought.id)
+            result.append({
+                'thought': thought,
+                'interactions': interactions
+            })
+        
+        return result
+    
+    def get_today_thoughts_with_interactions(self, session: Session) -> list[dict]:
+        """Get today's thoughts with their AI interactions."""
+        from datetime import datetime
+        today_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        
+        thoughts = session.exec(
+            select(Thought)
+            .where(Thought.timestamp >= today_start)
+            .order_by(Thought.timestamp.desc())
+        ).all()
+        
+        result = []
+        for thought in thoughts:
+            interactions = self.get_interactions_for_thought(session, thought.id)
+            result.append({
+                'thought': thought,
+                'interactions': interactions
+            })
+        
+        return result
+    
     def get_thoughts(self, session: Session, limit: int = 20) -> Sequence[Thought]:
         """Retrieves thoughts with limit, ordered by timestamp (newest first)."""
         return session.exec(

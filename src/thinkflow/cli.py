@@ -40,8 +40,17 @@ def capture(content: str):
     Capture a thought as text
     """
     try:
+        # Check for magic suffix (??)
+        has_magic_suffix = content.endswith('??')
+        
+        # Clean content by removing magic suffix if present
+        if has_magic_suffix:
+            cleaned_content = content[:-2].strip()  # Remove '??' and any trailing whitespace
+        else:
+            cleaned_content = content
+        
         text_provider = TextCaptureProvider()
-        result = text_provider.capture(content=content)
+        result = text_provider.capture(content=cleaned_content)
         
         if not result.success:
             console.print(f"[red]Error: {result.error}[/red]")
@@ -56,6 +65,37 @@ def capture(content: str):
                 device=result.thought.device
             )
             console.print(f"✅ Thought captured: {saved_thought.content}")
+            
+            # If magic suffix was present, trigger AI interaction
+            if has_magic_suffix:
+                try:
+                    from .ai import get_ai_response
+                    
+                    # Call AI with default preset
+                    ai_response = get_ai_response(cleaned_content, preset='default')
+                    
+                    if ai_response:
+                        # Save AI response to ai_interactions table
+                        thought_repo.add_ai_interaction(
+                            session,
+                            thought_id=saved_thought.id,
+                            prompt_template='default',
+                            response_text=ai_response,
+                            llm_model='gemini',  # Default provider
+                            user_query=None,
+                            llm_metadata=None
+                        )
+                        console.print("🤖 AI response generated and saved")
+                        console.print(f"[dim]AI: {ai_response[:100]}{'...' if len(ai_response) > 100 else ''}[/dim]")
+                    else:
+                        console.print("[yellow]⚠️  AI response failed - thought saved without AI interaction[/yellow]")
+                        
+                except ImportError:
+                    console.print("[yellow]⚠️  AI module not available - thought saved without AI interaction[/yellow]")
+                except Exception as ai_error:
+                    console.print(f"[yellow]⚠️  AI interaction failed: {ai_error}[/yellow]")
+                    console.print("[yellow]Thought saved successfully without AI interaction[/yellow]")
+                    
     except Exception as e:
         console.print(f"❌ Error: Could not save thought. {e}")
         raise typer.Abort()
@@ -248,6 +288,232 @@ def live(
         console.print(f"[red]Live voice capture failed: {e}[/red]")
 
 
+@app.command()
+def query(
+    content: str = typer.Argument(None, help="Text to query AI with"),
+    preset: str = typer.Option("default", help="AI preset to use"),
+    id: str = typer.Option(None, help="Thought ID to query about"),
+    provider: str = typer.Option("gemini", help="LLM provider to use"),
+    interactive: bool = typer.Option(False, help="Use interactive fzf selection")
+):
+    """
+    Query AI with text, existing thoughts, or interactive selection
+    
+    Examples:
+      thinkflow query "What is machine learning?"
+      thinkflow query --preset enhance --id abc123
+      thinkflow query --interactive
+    """
+    try:
+        from .ai import get_ai_response, get_preset_names
+        
+        # Interactive mode: fzf-based selection
+        if interactive:
+            # Select a thought using fzf
+            try:
+                thought_id = _select_thought_with_fzf()
+                
+                # Get thought content
+                with get_db_session() as session:
+                    thought = thought_repo.get_thought_by_id(session, thought_id)
+                    if not thought:
+                        console.print(f"❌ Error: Thought with ID {thought_id} not found")
+                        raise typer.Abort()
+                    
+                    thought_content = thought.content
+                
+                # Select preset using fzf
+                preset_names = get_preset_names()
+                result = subprocess.run(
+                    ['fzf', '--height=40%', '--reverse', '--header=Select AI preset'],
+                    input='\n'.join(preset_names),
+                    text=True,
+                    capture_output=True
+                )
+                
+                if result.returncode != 0:
+                    console.print("[yellow]Preset selection cancelled[/yellow]")
+                    return
+                
+                selected_preset = result.stdout.strip()
+                
+                # Call AI with selected thought and preset
+                ai_response = get_ai_response(thought_content, provider, selected_preset)
+                
+                if ai_response:
+                    # Save AI interaction to database
+                    with get_db_session() as session:
+                        thought_repo.add_ai_interaction(
+                            session,
+                            thought_id=thought_id,
+                            prompt_template=selected_preset,
+                            response_text=ai_response,
+                            llm_model=provider,
+                            user_query=None,
+                            llm_metadata=None
+                        )
+                    
+                    console.print(f"[bold green]AI Response ({selected_preset}):[/bold green]")
+                    console.print(ai_response)
+                    console.print("[dim]Response saved to database[/dim]")
+                else:
+                    console.print("[red]AI query failed[/red]")
+                    
+            except FileNotFoundError:
+                console.print("❌ Error: 'fzf' command not found. Please install fzf.")
+                raise typer.Abort()
+            return
+        
+        # Query existing thought by ID
+        if id:
+            with get_db_session() as session:
+                thought = thought_repo.get_thought_by_id(session, id)
+                if not thought:
+                    console.print(f"❌ Error: Thought with ID {id} not found")
+                    raise typer.Abort()
+                
+                query_content = thought.content
+                
+                # If content is provided, use it as additional context
+                if content:
+                    query_content = f"Original thought: {thought.content}\n\nQuery: {content}"
+        
+        # Direct text query
+        elif content:
+            query_content = content
+        
+        else:
+            console.print("❌ Error: Must provide either content, --id, or --interactive")
+            raise typer.Abort()
+        
+        # Call AI
+        ai_response = get_ai_response(query_content, provider, preset)
+        
+        if ai_response:
+            # If querying existing thought, save the interaction
+            if id:
+                with get_db_session() as session:
+                    thought_repo.add_ai_interaction(
+                        session,
+                        thought_id=id,
+                        prompt_template=preset,
+                        response_text=ai_response,
+                        llm_model=provider,
+                        user_query=content,  # Additional query context if provided
+                        llm_metadata=None
+                    )
+                console.print(f"[bold green]AI Response ({preset}):[/bold green]")
+                console.print(ai_response)
+                console.print("[dim]Response saved to database[/dim]")
+            else:
+                # Ephemeral query - just output to stdout
+                console.print(ai_response)
+        else:
+            console.print("[red]AI query failed[/red]")
+            
+    except ImportError:
+        console.print("[red]AI module not available[/red]")
+        console.print("[yellow]Install dependencies or check AI configuration[/yellow]")
+    except Exception as e:
+        console.print(f"[red]Query failed: {e}[/red]")
+        raise typer.Abort()
+
+
+@app.command()
+def show(
+    limit: int = typer.Option(10, help="Number of thoughts to display"),
+    query: str = typer.Option(None, help="Search query to filter thoughts")
+):
+    """
+    Display thoughts with their AI interactions in a rich format
+    """
+    try:
+        with get_db_session() as session:
+            if query:
+                thoughts_data = thought_repo.search_thoughts_with_interactions(session, query)
+            else:
+                thoughts_data = thought_repo.get_thoughts_with_interactions(session, limit)
+            
+            if not thoughts_data:
+                if query:
+                    console.print(f"[yellow]No thoughts found matching '{query}'[/yellow]")
+                else:
+                    console.print("[yellow]No thoughts found[/yellow]")
+                return
+            
+            # Display thoughts with interactions
+            for item in thoughts_data:
+                thought = item['thought']
+                interactions = item['interactions']
+                
+                # Create panel for each thought
+                timestamp = thought.timestamp.strftime("%Y-%m-%d %H:%M")
+                panel_title = f"[{timestamp}] [{thought.source}] {thought.id[:8]}..."
+                
+                # Build content with interactions
+                content = f"[bold]{thought.content}[/bold]\n"
+                
+                if interactions:
+                    content += "\n[dim]🤖 AI Interactions:[/dim]\n"
+                    for interaction in interactions:
+                        interaction_time = interaction.timestamp.strftime("%H:%M")
+                        content += f"[cyan]• {interaction.prompt_template}[/cyan] ({interaction_time})\n"
+                        # Truncate long responses
+                        response_preview = interaction.response_text[:100] + "..." if len(interaction.response_text) > 100 else interaction.response_text
+                        content += f"  {response_preview}\n"
+                
+                console.print(Panel(content, title=panel_title, border_style="blue"))
+                console.print()  # Add spacing between thoughts
+                
+    except Exception as e:
+        console.print(f"❌ Error: Failed to display thoughts. {e}")
+        raise typer.Abort()
+
+
+@app.command()
+def today():
+    """
+    Display today's thoughts with their AI interactions
+    """
+    try:
+        with get_db_session() as session:
+            thoughts_data = thought_repo.get_today_thoughts_with_interactions(session)
+            
+            if not thoughts_data:
+                console.print("[yellow]No thoughts captured today[/yellow]")
+                return
+            
+            console.print(f"[bold green]Today's Thoughts ({len(thoughts_data)} total)[/bold green]\n")
+            
+            # Display thoughts with interactions
+            for item in thoughts_data:
+                thought = item['thought']
+                interactions = item['interactions']
+                
+                # Create panel for each thought
+                timestamp = thought.timestamp.strftime("%H:%M")
+                panel_title = f"[{timestamp}] [{thought.source}] {thought.id[:8]}..."
+                
+                # Build content with interactions
+                content = f"[bold]{thought.content}[/bold]\n"
+                
+                if interactions:
+                    content += "\n[dim]🤖 AI Interactions:[/dim]\n"
+                    for interaction in interactions:
+                        interaction_time = interaction.timestamp.strftime("%H:%M")
+                        content += f"[cyan]• {interaction.prompt_template}[/cyan] ({interaction_time})\n"
+                        # Truncate long responses
+                        response_preview = interaction.response_text[:100] + "..." if len(interaction.response_text) > 100 else interaction.response_text
+                        content += f"  {response_preview}\n"
+                
+                console.print(Panel(content, title=panel_title, border_style="green"))
+                console.print()  # Add spacing between thoughts
+                
+    except Exception as e:
+        console.print(f"❌ Error: Failed to display today's thoughts. {e}")
+        raise typer.Abort()
+
+
 # Data management commands
 @app.command()
 def list():
@@ -366,7 +632,7 @@ def edit():
         
         try:
             # Open in editor (respect $EDITOR environment variable)
-            editor = os.getenv('EDITOR', 'micro')
+            editor = os.getenv('EDITOR', 'nano')
             subprocess.run([editor, tmp_path], check=True)
             
             # Read back the content

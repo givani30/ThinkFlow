@@ -69,7 +69,7 @@ def get_ai_response(content: str, provider: str = 'gemini', preset: str = 'defau
     # Execute the AI command
     try:
         result = subprocess.run(
-            [provider, '-p', prompt],
+            [provider, '-m', 'gemini-2.5-flash', '-p', prompt],
             capture_output=True,
             text=True,
             timeout=30
