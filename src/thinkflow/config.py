@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Optional, Any, Dict, Union
 from dataclasses import dataclass, field
 from enum import Enum
+import typer
 
 try:
     import yaml
@@ -24,6 +25,10 @@ except ImportError:
     yaml = None
 
 logger = logging.getLogger(__name__)
+
+APP_NAME = "thinkflow"
+app_dir = Path(typer.get_app_dir(APP_NAME))
+app_dir.mkdir(parents=True, exist_ok=True)
 
 
 class LogLevel(str, Enum):
@@ -38,7 +43,7 @@ class LogLevel(str, Enum):
 @dataclass
 class DatabaseConfig:
     """Database configuration settings"""
-    url: str = "sqlite:///./thinkflow.db"
+    url: str = f"sqlite:///{app_dir / 'thinkflow.db'}"
     echo: bool = False
     connect_timeout: int = 30
     pool_size: int = 10

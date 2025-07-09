@@ -5,6 +5,10 @@ Magic suffix detection and handling for ThinkFlow.
 import re
 from typing import Tuple
 from rich.console import Console
+from sqlmodel import Session
+
+from thinkflow.storage.models import Thought
+from thinkflow.storage.repository import ThoughtRepository
 
 console = Console()
 
@@ -90,7 +94,7 @@ Examples:
 The suffix will be removed from the saved thought, and AI processing will be triggered automatically."""
 
 
-def handle_ai_interaction(session, thought_repo, thought, cleaned_content: str, source_type: str) -> None:
+def handle_ai_interaction(session: Session, thought_repo: ThoughtRepository, thought: Thought, cleaned_content: str, source_type: str) -> None:
     """
     Handle AI interaction for a thought with magic suffix.
     

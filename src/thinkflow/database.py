@@ -39,9 +39,4 @@ def get_db_session():
         # Always close the session
         session.close()
 
-# Backward compatibility - can be removed after refactoring is complete
-def get_session():
-    """DEPRECATED: Use get_db_session() instead"""
-    engine = get_engine()
-    with Session(engine) as session:
-        yield session
+

@@ -161,14 +161,3 @@ class ThoughtRepository:
             session.delete(interaction)
         return count
 
-# Backward compatibility functions - can be removed after CLI refactoring is complete
-def add_thought(session: Session, thought: Thought):
-    """DEPRECATED: Use ThoughtRepository.add_thought() instead"""
-    session.add(thought)
-    session.commit()
-    session.refresh(thought)
-    return thought
-
-def get_thoughts(session: Session, limit: int = 20) -> Sequence[Thought]:
-    """DEPRECATED: Use ThoughtRepository.get_thoughts() instead"""
-    return session.exec(select(Thought).limit(limit)).all()

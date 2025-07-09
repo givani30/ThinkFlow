@@ -1,4 +1,4 @@
-from thinkflow.database import get_db_session
+from thinkflow.database import get_db_session, init_db
 import typer
 from rich.console import Console
 from rich.table import Table
@@ -25,6 +25,7 @@ app.add_typer(config_app, name="config")
 
 @app.callback(invoke_without_command=True)
 def main(ctx: typer.Context):
+    init_db()
     if ctx.invoked_subcommand is None:
         console.print(ctx.get_help())
 
