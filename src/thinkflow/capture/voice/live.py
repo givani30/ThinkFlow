@@ -286,11 +286,11 @@ class LiveVoiceCaptureProvider(VoiceCommon):
                 vad_method="volume_based_realtime",
                 silence_timeout_used=silence_timeout,
                 session_language_detected=detected_session_language,
-                text_edited=confirmed_text != final_text
+                text_edited=False  # No editing since confirmation is removed
             )
             
             # Beautiful success message
-            console.print(f"✅ [green][SUCCESS] Live thought captured: {confirmed_text}[/green]")
+            console.print(f"✅ [green][SUCCESS] Live thought captured: {final_text}[/green]")
             console.print(f"[dim][Language: {transcription_metadata.get('language', 'unknown')} "
                          f"({transcription_metadata.get('language_probability', 0):.3f})][/dim]")
             console.print(f"[dim][Total time: {total_time:.1f}s, Speed: {transcription_metadata.get('speed_ratio', 0):.1f}x real-time][/dim]")
@@ -399,7 +399,7 @@ class LiveVoiceCaptureProvider(VoiceCommon):
             metadata = self._create_transcription_metadata(
                 result,
                 "live_voice_fallback",
-                text_edited=confirmed_text != result["text"]
+                text_edited=False  # No editing since confirmation is removed
             )
             
             return self._create_success_result(thought, metadata)

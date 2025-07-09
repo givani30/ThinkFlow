@@ -54,3 +54,4 @@ whisper_playground/test_models/
 *.m4b
 *.amr
 *.3gp
+thinkflow.db
