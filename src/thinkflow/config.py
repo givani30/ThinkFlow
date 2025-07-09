@@ -111,6 +111,15 @@ class CLIDefaultsConfig:
 
 
 @dataclass
+class DaemonConfig:
+    """Daemon configuration"""
+    host: str = "127.0.0.1"
+    port: int = 8000
+    warm_timeout: int = 900  # 15 minutes in seconds
+    log_level: str = "info"
+
+
+@dataclass
 class LoggingConfig:
     """Logging configuration"""
     level: LogLevel = LogLevel.INFO
@@ -128,6 +137,7 @@ class ThinkFlowConfig:
     audio: AudioConfig = field(default_factory=AudioConfig)
     live_capture: LiveCaptureConfig = field(default_factory=LiveCaptureConfig)
     cli: CLIDefaultsConfig = field(default_factory=CLIDefaultsConfig)
+    daemon: DaemonConfig = field(default_factory=DaemonConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
 
 

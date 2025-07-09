@@ -6,9 +6,19 @@ from typing import Optional
 class ThoughtRepository:
     """Repository for managing Thought entities and their AI interactions with dependency injection."""
     
-    def add_thought(self, session: Session, content: str, source: str, device: str = "desktop") -> Thought:
+    def add_thought(self, session: Session, content: str, source: str, device: str = "desktop",
+                   language: Optional[str] = None, confidence: Optional[float] = None,
+                   processing_time: Optional[float] = None, word_count: Optional[int] = None) -> Thought:
         """Adds a new thought to the given session."""
-        thought = Thought(content=content, source=source, device=device)
+        thought = Thought(
+            content=content, 
+            source=source, 
+            device=device,
+            language=language,
+            confidence=confidence,
+            processing_time=processing_time,
+            word_count=word_count
+        )
         session.add(thought)
         # No commit or refresh here! The context manager will handle it.
         return thought

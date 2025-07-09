@@ -742,6 +742,7 @@ def config_show():
         add_config_section("audio", config.audio)
         add_config_section("live_capture", config.live_capture)
         add_config_section("cli", config.cli)
+        add_config_section("daemon", config.daemon)
         add_config_section("logging", config.logging)
         
         console.print(table)
@@ -932,6 +933,24 @@ def config_validate():
         
     except Exception as e:
         console.print(f"[red]✗ Configuration validation failed: {e}[/red]")
+
+
+@app.command()
+def daemon():
+    """
+    Start the ThinkFlow JIT caching daemon
+    """
+    try:
+        from .daemon.main import main as daemon_main
+        console.print("[blue]Starting ThinkFlow JIT caching daemon...[/blue]")
+        console.print("[dim]The daemon will run on http://127.0.0.1:8000[/dim]")
+        console.print("[dim]Press Ctrl+C to stop[/dim]")
+        daemon_main()
+    except KeyboardInterrupt:
+        console.print("\n[yellow]Daemon stopped[/yellow]")
+    except Exception as e:
+        console.print(f"[red]Error starting daemon: {e}[/red]")
+        raise typer.Abort()
 
 
 if __name__ == "__main__":
