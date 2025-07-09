@@ -30,24 +30,15 @@ def main(ctx: typer.Context):
 
 
 @app.command()
-def hello(name: str = "Givani"):
-    console.print(f"Hello {name}!", style="bold green")
-
-
-@app.command()
 def capture(content: str):
     """
     Capture a thought as text
     """
     try:
-        # Check for magic suffix (??)
-        has_magic_suffix = content.endswith('??')
+        from .utils import detect_magic_suffix, handle_ai_interaction
         
-        # Clean content by removing magic suffix if present
-        if has_magic_suffix:
-            cleaned_content = content[:-2].strip()  # Remove '??' and any trailing whitespace
-        else:
-            cleaned_content = content
+        # Check for magic suffix using consolidated logic
+        has_magic_suffix, cleaned_content = detect_magic_suffix(content)
         
         text_provider = TextCaptureProvider()
         result = text_provider.capture(content=cleaned_content)
@@ -68,33 +59,7 @@ def capture(content: str):
             
             # If magic suffix was present, trigger AI interaction
             if has_magic_suffix:
-                try:
-                    from .ai import get_ai_response
-                    
-                    # Call AI with default preset
-                    ai_response = get_ai_response(cleaned_content, preset='default')
-                    
-                    if ai_response:
-                        # Save AI response to ai_interactions table
-                        thought_repo.add_ai_interaction(
-                            session,
-                            thought_id=saved_thought.id,
-                            prompt_template='default',
-                            response_text=ai_response,
-                            llm_model='gemini',  # Default provider
-                            user_query=None,
-                            llm_metadata=None
-                        )
-                        console.print("🤖 AI response generated and saved")
-                        console.print(f"[dim]AI: {ai_response[:100]}{'...' if len(ai_response) > 100 else ''}[/dim]")
-                    else:
-                        console.print("[yellow]⚠️  AI response failed - thought saved without AI interaction[/yellow]")
-                        
-                except ImportError:
-                    console.print("[yellow]⚠️  AI module not available - thought saved without AI interaction[/yellow]")
-                except Exception as ai_error:
-                    console.print(f"[yellow]⚠️  AI interaction failed: {ai_error}[/yellow]")
-                    console.print("[yellow]Thought saved successfully without AI interaction[/yellow]")
+                handle_ai_interaction(session, thought_repo, saved_thought, cleaned_content, "Text")
                     
     except Exception as e:
         console.print(f"❌ Error: Could not save thought. {e}")
@@ -137,15 +102,23 @@ def voice(
             console.print(f"[red]Error: {result.error}[/red]")
             return
         
-        # Save to database using new pattern
+        # Check for magic suffix in transcribed content
+        from .utils import detect_magic_suffix, handle_ai_interaction
+        has_magic_suffix, cleaned_content = detect_magic_suffix(result.thought.content)
+        
+        # Save to database using new pattern (with cleaned content if magic suffix found)
         with get_db_session() as session:
             saved_thought = thought_repo.add_thought(
                 session,
-                content=result.thought.content,
+                content=cleaned_content,  # Use cleaned content
                 source=result.thought.source,
                 device=result.thought.device
             )
             console.print(f"[green]✅ Voice thought captured: {saved_thought.content}[/green]")
+            
+            # If magic suffix was present, trigger AI interaction
+            if has_magic_suffix:
+                handle_ai_interaction(session, thought_repo, saved_thought, cleaned_content, "Voice")
         
         # Show performance info
         metadata = result.metadata
@@ -190,15 +163,23 @@ def voice_file(
             console.print(f"[red]Error: {result.error}[/red]")
             return
         
-        # Save to database using new pattern
+        # Check for magic suffix in transcribed content
+        from .utils import detect_magic_suffix, handle_ai_interaction
+        has_magic_suffix, cleaned_content = detect_magic_suffix(result.thought.content)
+        
+        # Save to database using new pattern (with cleaned content if magic suffix found)
         with get_db_session() as session:
             saved_thought = thought_repo.add_thought(
                 session,
-                content=result.thought.content,
+                content=cleaned_content,  # Use cleaned content
                 source=result.thought.source,
                 device=result.thought.device
             )
             console.print(f"[green]✅ Audio file thought captured: {saved_thought.content}[/green]")
+            
+            # If magic suffix was present, trigger AI interaction
+            if has_magic_suffix:
+                handle_ai_interaction(session, thought_repo, saved_thought, cleaned_content, "Audio file")
         
         # Show performance info
         metadata = result.metadata
@@ -263,15 +244,23 @@ def live(
             console.print(f"[red]Error: {result.error}[/red]")
             return
         
-        # Save to database using new pattern
+        # Check for magic suffix in transcribed content
+        from .utils import detect_magic_suffix, handle_ai_interaction
+        has_magic_suffix, cleaned_content = detect_magic_suffix(result.thought.content)
+        
+        # Save to database using new pattern (with cleaned content if magic suffix found)
         with get_db_session() as session:
             saved_thought = thought_repo.add_thought(
                 session,
-                content=result.thought.content,
+                content=cleaned_content,  # Use cleaned content
                 source=result.thought.source,
                 device=result.thought.device
             )
             console.print(f"[green]✅ Live thought captured: {saved_thought.content}[/green]")
+            
+            # If magic suffix was present, trigger AI interaction
+            if has_magic_suffix:
+                handle_ai_interaction(session, thought_repo, saved_thought, cleaned_content, "Live")
         
         # Show performance info
         metadata = result.metadata
