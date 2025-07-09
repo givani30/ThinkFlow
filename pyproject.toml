@@ -20,6 +20,7 @@ dependencies = [
     "soundfile>=0.13.1",
     "pynvml>=11.5.0",
     "pyyaml>=6.0.2",
+    "alembic>=1.16.3",
 ]
 
 [project.scripts]

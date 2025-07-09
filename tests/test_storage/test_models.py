@@ -6,6 +6,8 @@ import pytest
 import uuid
 from datetime import datetime
 from sqlmodel import SQLModel, create_engine, Session, select
+from unittest.mock import patch
+import time
 
 from thinkflow.storage.models import Thought
 
@@ -154,3 +156,256 @@ def test_thought_creation_parametrized(content, source, device, parent_id):
     assert thought.parent_id == parent_id
     assert isinstance(thought.id, str)
     assert isinstance(thought.timestamp, datetime)
+
+
+class TestThoughtModelNewFields:
+    """Test cases for new Thought model fields"""
+    
+    def setup_method(self):
+        """Set up test fixtures with in-memory database"""
+        self.engine = create_engine("sqlite:///:memory:", echo=False)
+        SQLModel.metadata.create_all(self.engine)
+    
+    def test_thought_creation_with_new_fields_defaults(self):
+        """Test that new fields have correct default values"""
+        thought = Thought(content="Test thought", source="text")
+        
+        assert thought.language is None
+        assert thought.confidence is None
+        assert thought.processing_time is None
+        assert thought.word_count is None
+        assert thought.tags == []
+        assert thought.thought_metadata == {}
+        assert isinstance(thought.updated_at, datetime)
+    
+    def test_thought_creation_with_all_new_fields(self):
+        """Test creating a thought with all new fields specified"""
+        custom_timestamp = datetime(2024, 1, 1, 12, 0, 0)
+        tags = ["test", "new", "fields"]
+        metadata = {"version": 1, "source_info": {"model": "test"}}
+        
+        thought = Thought(
+            content="Complete thought",
+            source="voice",
+            language="en",
+            confidence=0.95,
+            processing_time=1.23,
+            word_count=2,
+            tags=tags,
+            thought_metadata=metadata,
+            updated_at=custom_timestamp
+        )
+        
+        assert thought.language == "en"
+        assert thought.confidence == 0.95
+        assert thought.processing_time == 1.23
+        assert thought.word_count == 2
+        assert thought.tags == tags
+        assert thought.thought_metadata == metadata
+        assert thought.updated_at == custom_timestamp
+    
+    def test_thought_json_fields_serialization(self):
+        """Test that JSON fields are properly serialized/deserialized"""
+        complex_tags = ["tag1", "tag2", "special-chars-àáâã"]
+        complex_metadata = {
+            "nested": {"key": "value", "number": 42},
+            "list": [1, 2, 3],
+            "unicode": "🎤 中文",
+            "boolean": True,
+            "null": None
+        }
+        
+        thought = Thought(
+            content="JSON test",
+            source="test",
+            tags=complex_tags,
+            thought_metadata=complex_metadata
+        )
+        
+        assert thought.tags == complex_tags
+        assert thought.thought_metadata == complex_metadata
+        assert thought.thought_metadata["nested"]["key"] == "value"
+        assert thought.thought_metadata["nested"]["number"] == 42
+        assert thought.thought_metadata["list"] == [1, 2, 3]
+        assert thought.thought_metadata["unicode"] == "🎤 中文"
+        assert thought.thought_metadata["boolean"] is True
+        assert thought.thought_metadata["null"] is None
+    
+    def test_thought_database_persistence_with_new_fields(self):
+        """Test that thoughts with new fields can be saved to and loaded from database"""
+        with Session(self.engine) as session:
+            original_thought = Thought(
+                content="Persistent thought with new fields",
+                source="voice",
+                language="nl",
+                confidence=0.87,
+                processing_time=2.45,
+                word_count=5,
+                tags=["persistent", "test"],
+                thought_metadata={"test": True, "version": 2}
+            )
+            
+            session.add(original_thought)
+            session.commit()
+            session.refresh(original_thought)
+            
+            # Store the ID for retrieval
+            thought_id = original_thought.id
+            
+            # Clear session and reload
+            session.expunge_all()
+            reloaded_thought = session.get(Thought, thought_id)
+            
+            assert reloaded_thought is not None
+            assert reloaded_thought.content == "Persistent thought with new fields"
+            assert reloaded_thought.source == "voice"
+            assert reloaded_thought.language == "nl"
+            assert reloaded_thought.confidence == 0.87
+            assert reloaded_thought.processing_time == 2.45
+            assert reloaded_thought.word_count == 5
+            assert reloaded_thought.tags == ["persistent", "test"]
+            assert reloaded_thought.thought_metadata == {"test": True, "version": 2}
+            assert isinstance(reloaded_thought.updated_at, datetime)
+    
+    def test_thought_updated_at_auto_generation(self):
+        """Test that updated_at is automatically generated"""
+        before = datetime.now()
+        thought = Thought(content="Updated timestamp test", source="text")
+        after = datetime.now()
+        
+        assert before <= thought.updated_at <= after
+    
+    def test_thought_updated_at_on_modification(self):
+        """Test that updated_at is updated when the thought is modified"""
+        with Session(self.engine) as session:
+            thought = Thought(content="Original content", source="text")
+            session.add(thought)
+            session.commit()
+            session.refresh(thought)
+            
+            original_updated_at = thought.updated_at
+            
+            # Wait a bit to ensure time difference
+            time.sleep(0.01)
+            
+            # Update the thought
+            thought.content = "Modified content"
+            session.add(thought)
+            session.commit()
+            session.refresh(thought)
+            
+            # The updated_at should be different (newer)
+            assert thought.updated_at > original_updated_at
+    
+    def test_thought_empty_json_fields(self):
+        """Test that empty JSON fields work correctly"""
+        thought = Thought(
+            content="Empty JSON test",
+            source="test",
+            tags=[],
+            thought_metadata={}
+        )
+        
+        assert thought.tags == []
+        assert thought.thought_metadata == {}
+        assert isinstance(thought.tags, list)
+        assert isinstance(thought.thought_metadata, dict)
+    
+    def test_thought_language_validation(self):
+        """Test language field with various valid values"""
+        # Test with None (default)
+        thought1 = Thought(content="Test", source="text")
+        assert thought1.language is None
+        
+        # Test with language codes
+        thought2 = Thought(content="Test", source="text", language="en")
+        assert thought2.language == "en"
+        
+        thought3 = Thought(content="Test", source="text", language="nl")
+        assert thought3.language == "nl"
+        
+        # Test with longer language codes
+        thought4 = Thought(content="Test", source="text", language="en-US")
+        assert thought4.language == "en-US"
+    
+    def test_thought_confidence_validation(self):
+        """Test confidence field with various valid values"""
+        # Test with None (default)
+        thought1 = Thought(content="Test", source="text")
+        assert thought1.confidence is None
+        
+        # Test with float values
+        thought2 = Thought(content="Test", source="text", confidence=0.0)
+        assert thought2.confidence == 0.0
+        
+        thought3 = Thought(content="Test", source="text", confidence=0.5)
+        assert thought3.confidence == 0.5
+        
+        thought4 = Thought(content="Test", source="text", confidence=1.0)
+        assert thought4.confidence == 1.0
+        
+        # Test with high precision
+        thought5 = Thought(content="Test", source="text", confidence=0.999999)
+        assert thought5.confidence == 0.999999
+    
+    def test_thought_processing_time_validation(self):
+        """Test processing_time field with various valid values"""
+        # Test with None (default)
+        thought1 = Thought(content="Test", source="text")
+        assert thought1.processing_time is None
+        
+        # Test with float values
+        thought2 = Thought(content="Test", source="text", processing_time=0.0)
+        assert thought2.processing_time == 0.0
+        
+        thought3 = Thought(content="Test", source="text", processing_time=1.5)
+        assert thought3.processing_time == 1.5
+        
+        thought4 = Thought(content="Test", source="text", processing_time=60.123)
+        assert thought4.processing_time == 60.123
+    
+    def test_thought_word_count_validation(self):
+        """Test word_count field with various valid values"""
+        # Test with None (default)
+        thought1 = Thought(content="Test", source="text")
+        assert thought1.word_count is None
+        
+        # Test with integer values
+        thought2 = Thought(content="Test", source="text", word_count=0)
+        assert thought2.word_count == 0
+        
+        thought3 = Thought(content="Test", source="text", word_count=5)
+        assert thought3.word_count == 5
+        
+        thought4 = Thought(content="Test", source="text", word_count=1000)
+        assert thought4.word_count == 1000
+
+
+@pytest.mark.parametrize("language,confidence,processing_time,word_count,tags,metadata", [
+    (None, None, None, None, [], {}),
+    ("en", 0.95, 1.2, 5, ["test"], {"key": "value"}),
+    ("nl", 0.87, 2.45, 10, ["dutch", "test"], {"lang": "nl", "model": "large"}),
+    ("en-US", 1.0, 0.5, 1, ["single"], {"precision": "high"}),
+    ("fr", 0.0, 0.0, 0, [], {}),
+    ("de", 0.999, 999.999, 999, ["many", "tags", "here"], {"complex": {"nested": True}}),
+])
+def test_thought_new_fields_parametrized(language, confidence, processing_time, word_count, tags, metadata):
+    """Parametrized test for various new field combinations"""
+    thought = Thought(
+        content="Parametrized test",
+        source="test",
+        language=language,
+        confidence=confidence,
+        processing_time=processing_time,
+        word_count=word_count,
+        tags=tags,
+        thought_metadata=metadata
+    )
+    
+    assert thought.language == language
+    assert thought.confidence == confidence
+    assert thought.processing_time == processing_time
+    assert thought.word_count == word_count
+    assert thought.tags == tags
+    assert thought.thought_metadata == metadata
+    assert isinstance(thought.updated_at, datetime)

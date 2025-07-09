@@ -1,6 +1,8 @@
 from sqlmodel import Index, SQLModel, Field
 from datetime import datetime
 import uuid
+import sqlalchemy as sa
+from typing import Dict, List, Any
 
 
 class Thought(SQLModel, table=True, extend_existing=True):
@@ -10,6 +12,15 @@ class Thought(SQLModel, table=True, extend_existing=True):
     source: str
     parent_id: str | None = None
     device: str = "desktop"
+    
+    # New fields for enhanced functionality
+    language: str | None = None
+    confidence: float | None = None
+    processing_time: float | None = None
+    word_count: int | None = None
+    tags: List[str] = Field(default_factory=list, sa_column=sa.Column(sa.JSON))
+    thought_metadata: Dict[str, Any] = Field(default_factory=dict, sa_column=sa.Column(sa.JSON))
+    updated_at: datetime = Field(default_factory=datetime.now, sa_column=sa.Column(sa.DateTime, default=datetime.now, onupdate=datetime.now))
 
 
 class AIInteraction(SQLModel, table=True, extend_existing=True):
