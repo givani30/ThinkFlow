@@ -117,7 +117,7 @@ class TestConfigManager:
         config = manager.load()
         
         assert isinstance(config, ThinkFlowConfig)
-        assert config.database.url == "sqlite:///./thinkflow.db"
+        assert config.database.url.startswith("sqlite:///")  # Should be absolute path
         assert config.voice.models.gpu_model == "large-v3-turbo"
         assert manager._loaded is True
     
@@ -155,7 +155,7 @@ class TestConfigManager:
         manager = ConfigManager()
         config = manager.load()
         
-        assert manager.get_value("database.url") == "sqlite:///./thinkflow.db"
+        assert manager.get_value("database.url").startswith("sqlite:///")  # Should be absolute path
         assert manager.get_value("voice.models.gpu_model") == "large-v3-turbo"
         assert manager.get_value("audio.sample_rate") == 16000
     

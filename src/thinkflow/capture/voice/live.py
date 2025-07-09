@@ -44,7 +44,7 @@ class LiveVoiceCaptureProvider(VoiceCommon):
     - Fallback to PyAudio if SoundDevice unavailable
     """
     
-    def capture_live(
+    async def capture_live(
         self,
         max_duration: float = None,
         silence_timeout: float = None,
@@ -104,20 +104,50 @@ class LiveVoiceCaptureProvider(VoiceCommon):
         silence_threshold = 2.0  # Lower threshold - more sensitive to quiet speech
         # Calculate chunks needed based on actual audio callback rate (~10 fps)
         silence_chunks_needed = int(silence_timeout * 10)  # Roughly 10 chunks per second
-        transcriber = self._get_transcriber()
         
-        # Create and preload a faster transcriber for live transcription
-        console.print("🔄 [blue]Preloading live transcription model...[/blue]")
-        live_transcriber = self._create_live_transcriber()
+        # Initialize daemon transcription helper
+        from .daemon_helpers import DaemonTranscriptionHelper
+        daemon_helper = DaemonTranscriptionHelper()
         
-        # Force actual model loading by creating a tiny dummy audio file and transcribing it
-        dummy_audio = np.zeros(int(samplerate * 0.1), dtype=np.float32)  # 0.1 second of silence
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-            sf.write(f.name, dummy_audio, samplerate)
-            dummy_result = live_transcriber.transcribe_audio(f.name)
-            Path(f.name).unlink()  # Clean up
-        
-        console.print(f"✅ [green]Live model ready: {dummy_result.get('model', 'unknown')} on {dummy_result.get('device', 'unknown')}[/green]")
+        # Try to initialize daemon connection
+        console.print("🔄 [blue]Initializing transcription system...[/blue]")
+        try:
+            # Initialize daemon directly (we're now async)
+            daemon_available = await daemon_helper.initialize()
+            
+            if daemon_available:
+                model_info = daemon_helper.get_model_display_info()
+                console.print(f"✅ [green]Daemon ready: {model_info}[/green]")
+                transcriber = None  # Will use daemon instead
+                live_transcriber = None  # Will use daemon instead
+            else:
+                console.print("⚠️ [yellow]Daemon unavailable, using direct processing[/yellow]")
+                transcriber = self._get_transcriber()
+                live_transcriber = self._create_live_transcriber()
+                
+                # Force actual model loading by creating a tiny dummy audio file and transcribing it
+                dummy_audio = np.zeros(int(samplerate * 0.1), dtype=np.float32)  # 0.1 second of silence
+                with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
+                    sf.write(f.name, dummy_audio, samplerate)
+                    dummy_result = live_transcriber.transcribe_audio(f.name)
+                    Path(f.name).unlink()  # Clean up
+                
+                console.print(f"✅ [green]Live model ready: {dummy_result.get('model', 'unknown')} on {dummy_result.get('device', 'unknown')}[/green]")
+        except Exception as e:
+            console.print(f"⚠️ [yellow]Daemon initialization failed: {e}[/yellow]")
+            console.print("🔄 [blue]Falling back to direct processing...[/blue]")
+            transcriber = self._get_transcriber()
+            live_transcriber = self._create_live_transcriber()
+            daemon_available = False
+            
+            # Force actual model loading for fallback
+            dummy_audio = np.zeros(int(samplerate * 0.1), dtype=np.float32)  # 0.1 second of silence
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
+                sf.write(f.name, dummy_audio, samplerate)
+                dummy_result = live_transcriber.transcribe_audio(f.name)
+                Path(f.name).unlink()  # Clean up
+            
+            console.print(f"✅ [green]Live model ready: {dummy_result.get('model', 'unknown')} on {dummy_result.get('device', 'unknown')}[/green]")
         start_time = time.time()
         
         # Live display state
@@ -175,12 +205,34 @@ class LiveVoiceCaptureProvider(VoiceCommon):
                                     # Not recording yet, don't count silence
                                     pass
                                 
-                            # Show live transcription periodically when recording
-                            if is_recording and frame_count % frames_per_chunk == 0 and len(all_frames) > frames_per_chunk:
-                                # Get transcription of ALL audio recorded so far for growing sentence
-                                result = self._get_cumulative_transcription_with_language(all_frames, live_transcriber, language)
+                            # Show live transcription periodically when recording (less frequent for daemon)
+                            live_chunk_interval = frames_per_chunk * 2 if daemon_available else frames_per_chunk
+                            # Start live transcription after just 1 second (10 frames) for daemon
+                            min_frames_for_live = 10 if daemon_available else frames_per_chunk
+                            
+                            # Debug logging
+                            if is_recording and frame_count % 10 == 0:  # Every 10 frames (1 second)
+                                print(f"[DEBUG] frame_count={frame_count}, live_chunk_interval={live_chunk_interval}, all_frames={len(all_frames)}, min_frames={min_frames_for_live}")
+                                print(f"[DEBUG] modulo check: {frame_count % live_chunk_interval == 0}, frames check: {len(all_frames) > min_frames_for_live}")
+                            
+                            if is_recording and frame_count % live_chunk_interval == 0 and len(all_frames) > min_frames_for_live:
+                                print(f"[DEBUG] Starting live transcription with {len(all_frames)} frames")
+                                
+                                # For daemon, use cumulative audio but with timeout to avoid lag
+                                if daemon_available:
+                                    # Use cumulative audio for growing sentence but with timeout
+                                    cumulative_audio = np.concatenate(all_frames)
+                                    print(f"[DEBUG] Calling daemon with {len(cumulative_audio)} audio samples")
+                                    result = await daemon_helper.transcribe_live_chunk(cumulative_audio, samplerate, language)
+                                    print(f"[DEBUG] Daemon result: {result}")
+                                else:
+                                    # Use direct transcription with ALL audio for growing sentence
+                                    result = self._get_cumulative_transcription_with_language(all_frames, live_transcriber, language)
+                                    print(f"[DEBUG] Direct transcription result: {result}")
+                                
                                 if result:
                                     new_text, lang_detected = result
+                                    print(f"[DEBUG] Got text: '{new_text}', lang: {lang_detected}")
                                     
                                     # Set session language from first transcription
                                     if detected_session_language is None and lang_detected:
@@ -193,6 +245,11 @@ class LiveVoiceCaptureProvider(VoiceCommon):
                                         # Update Rich display with growing sentence
                                         live_text.plain = f"💬 {live_sentence}"
                                         live_display.update(live_text)
+                                        print(f"[DEBUG] Updated live sentence to: '{live_sentence}'")
+                                    else:
+                                        print(f"[DEBUG] No update - same text or empty")
+                                else:
+                                    print(f"[DEBUG] No result from transcription")
                             
                             # Check if we should stop (only when recording)
                             if is_recording and silent_chunks >= silence_chunks_needed:
@@ -246,14 +303,26 @@ class LiveVoiceCaptureProvider(VoiceCommon):
             if detected_session_language:
                 console.print(f"[cyan][LANG] Using detected session language: {detected_session_language}[/cyan]")
             
-            final_result = self._perform_final_transcription_from_array(
-                full_audio, samplerate, transcriber, final_language
-            )
-            
-            if not final_result:
-                return self._create_error_result("Final transcription failed")
+            if daemon_available:
+                # Use daemon for final transcription
+                console.print("[dim]✓ Using daemon for final transcription[/dim]")
+                final_result = await daemon_helper.transcribe_final_audio(full_audio, samplerate, final_language)
                 
-            final_text, transcription_metadata = final_result
+                if final_result:
+                    final_text, transcription_metadata = final_result
+                else:
+                    return self._create_error_result("Final transcription failed")
+            else:
+                # Use direct transcription
+                console.print("[dim]⚠ Using direct processing for final transcription[/dim]")
+                final_result = self._perform_final_transcription_from_array(
+                    full_audio, samplerate, transcriber, final_language
+                )
+                
+                if not final_result:
+                    return self._create_error_result("Final transcription failed")
+                    
+                final_text, transcription_metadata = final_result
             
             # Display final transcription with beautiful UI
             console = Console()
@@ -267,7 +336,7 @@ class LiveVoiceCaptureProvider(VoiceCommon):
             )
             console.print()
             console.print(panel)
-            console.print("✅ [green]Live thought saved automatically![/green]")
+            console.print("✅ [green]Live transcription complete![/green]")
             
             # Create final thought
             thought = self._create_thought(
@@ -289,11 +358,18 @@ class LiveVoiceCaptureProvider(VoiceCommon):
                 text_edited=False  # No editing since confirmation is removed
             )
             
-            # Beautiful success message
-            console.print(f"✅ [green][SUCCESS] Live thought captured: {final_text}[/green]")
-            console.print(f"[dim][Language: {transcription_metadata.get('language', 'unknown')} "
-                         f"({transcription_metadata.get('language_probability', 0):.3f})][/dim]")
-            console.print(f"[dim][Total time: {total_time:.1f}s, Speed: {transcription_metadata.get('speed_ratio', 0):.1f}x real-time][/dim]")
+            # Performance and language info
+            lang_prob = transcription_metadata.get('language_probability', 0)
+            if lang_prob is not None:
+                console.print(f"[dim][Language: {transcription_metadata.get('language', 'unknown')} "
+                             f"({lang_prob:.3f})][/dim]")
+            else:
+                console.print(f"[dim][Language: {transcription_metadata.get('language', 'unknown')}][/dim]")
+            speed_ratio = transcription_metadata.get('speed_ratio', 0)
+            if speed_ratio is not None:
+                console.print(f"[dim][Total time: {total_time:.1f}s, Speed: {speed_ratio:.1f}x real-time][/dim]")
+            else:
+                console.print(f"[dim][Total time: {total_time:.1f}s][/dim]")
             
             return self._create_success_result(thought, metadata)
             
@@ -388,7 +464,7 @@ class LiveVoiceCaptureProvider(VoiceCommon):
             )
             console.print()
             console.print(panel)
-            console.print("✅ [green]Live thought saved automatically![/green]")
+            console.print("✅ [green]Live transcription complete![/green]")
             
             thought = self._create_thought(
                 content=result["text"],

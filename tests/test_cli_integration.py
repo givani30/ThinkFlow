@@ -22,8 +22,8 @@ class TestCLIIntegration:
     
     def test_cli_capture_text_success(self):
         """Test successful text capture via CLI"""
-        with patch('thinkflow.cli.get_db_session') as mock_session, \
-             patch('thinkflow.cli.thought_repo') as mock_repo:
+        with patch('thinkflow.cli.text_commands.get_db_session') as mock_session, \
+             patch('thinkflow.cli.text_commands.thought_repo') as mock_repo:
             
             # Mock database session context manager
             mock_session_obj = MagicMock()
@@ -78,9 +78,9 @@ class TestCLIIntegration:
         audio_path = self.create_test_audio_file()
         
         try:
-            with patch('thinkflow.cli.get_db_session') as mock_session, \
-                 patch('thinkflow.cli.thought_repo') as mock_thought_repo, \
-                 patch('thinkflow.cli.VoiceCaptureProvider') as mock_provider_class:
+            with patch('thinkflow.cli.voice_commands.get_db_session') as mock_session, \
+                 patch('thinkflow.cli.voice_commands.thought_repo') as mock_thought_repo, \
+                 patch('thinkflow.cli.voice_commands.VoiceCaptureProvider') as mock_provider_class:
                 
                 # Mock database session context manager
                 mock_session_obj = MagicMock()
@@ -131,7 +131,7 @@ class TestCLIIntegration:
     def test_cli_voice_missing_dependencies(self):
         """Test voice commands with missing dependencies"""
         # Mock the VoiceCaptureProvider to simulate missing dependencies
-        with patch('thinkflow.cli.VoiceCaptureProvider') as mock_provider_class:
+        with patch('thinkflow.cli.voice_commands.VoiceCaptureProvider') as mock_provider_class:
             mock_provider = Mock()
             
             # Mock get_model_info to return basic info
@@ -158,9 +158,9 @@ class TestCLIIntegration:
         audio_path = self.create_test_audio_file()
         
         try:
-            with patch('thinkflow.cli.get_db_session') as mock_session, \
-                 patch('thinkflow.cli.thought_repo') as mock_thought_repo, \
-                 patch('thinkflow.cli.VoiceCaptureProvider') as mock_provider_class:
+            with patch('thinkflow.cli.voice_commands.get_db_session') as mock_session, \
+                 patch('thinkflow.cli.voice_commands.thought_repo') as mock_thought_repo, \
+                 patch('thinkflow.cli.voice_commands.VoiceCaptureProvider') as mock_provider_class:
                 
                 # Mock setup
                 mock_session_obj = MagicMock()
@@ -255,8 +255,8 @@ class TestCLIEdgeCases:
     
     def test_cli_capture_special_characters(self):
         """Test text capture with special characters"""
-        with patch('thinkflow.cli.get_db_session') as mock_session, \
-             patch('thinkflow.cli.thought_repo') as mock_thought_repo:
+        with patch('thinkflow.cli.voice_commands.get_db_session') as mock_session, \
+             patch('thinkflow.cli.voice_commands.thought_repo') as mock_thought_repo:
             
             mock_session_obj = MagicMock()
             mock_session.return_value.__enter__.return_value = mock_session_obj
@@ -276,7 +276,7 @@ class TestCLIEdgeCases:
     
     def test_cli_database_error_handling(self):
         """Test CLI handling of database errors"""
-        with patch('thinkflow.cli.get_db_session') as mock_session:
+        with patch('thinkflow.cli.voice_commands.get_db_session') as mock_session:
             mock_session.side_effect = Exception("Database connection failed")
             
             result = self.runner.invoke(app, ["capture", "Test"])
@@ -295,8 +295,8 @@ class TestCLIFullWorkflow:
     
     def test_complete_text_workflow(self):
         """Test complete text capture workflow"""
-        with patch('thinkflow.cli.get_db_session') as mock_session, \
-             patch('thinkflow.cli.thought_repo') as mock_thought_repo:
+        with patch('thinkflow.cli.voice_commands.get_db_session') as mock_session, \
+             patch('thinkflow.cli.voice_commands.thought_repo') as mock_thought_repo:
             
             # Mock successful database operations
             mock_session_obj = MagicMock()

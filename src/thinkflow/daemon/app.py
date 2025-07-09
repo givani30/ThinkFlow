@@ -155,7 +155,7 @@ async def transcribe_audio(
         
         try:
             # Transcribe the audio file
-            result = voice_transcriber.transcribe_file(temp_file_path, language=language)
+            result = voice_transcriber.transcribe_audio(temp_file_path, language=language)
             
             processing_time = (datetime.now() - start_time).total_seconds()
             _metrics["processing_times"].append(processing_time)
