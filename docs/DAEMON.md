@@ -19,10 +19,10 @@ The daemon eliminates the startup delay inherent in loading large AI models by k
 ### Basic Usage
 
 ```bash
-# Start the daemon (run once)
-thinkflow daemon
+# Start the daemon in background (recommended)
+thinkflow daemon start
 
-# In another terminal, use voice commands with instant startup
+# Use voice commands with instant startup
 thinkflow live                    # ✅ Instant real-time transcription
 thinkflow voice --max-duration 60 # ✅ Instant voice recording
 ```
@@ -30,17 +30,49 @@ thinkflow voice --max-duration 60 # ✅ Instant voice recording
 ### Daemon Management
 
 ```bash
-# Check daemon status
-thinkflow daemon-status
+# Start daemon in background (default)
+thinkflow daemon start
 
-# Stop the daemon
-thinkflow daemon-stop
+# Start daemon in foreground (for debugging)
+thinkflow daemon start --no-background
 
-# View daemon logs (if running in background)
-journalctl -f -u thinkflow-daemon  # If using systemd
+# Check detailed daemon status
+thinkflow daemon status
+
+# Stop the running daemon gracefully
+thinkflow daemon stop
+
+# Force stop if daemon is unresponsive
+thinkflow daemon stop --force
+
+# Restart the daemon (stop + start)
+thinkflow daemon restart
+
+# Legacy command (foreground mode)
+thinkflow daemon
+
+# View daemon logs (if running as systemd service)
+journalctl -f -u thinkflow-daemon
 ```
 
 ## Architecture
+
+### Process Management
+
+The daemon includes robust process management features:
+
+- **PID File Tracking**: Automatic creation and cleanup of `.pid` files
+- **Background Process Support**: Detached daemon processes for production use
+- **Graceful Shutdown**: API-first shutdown with signal fallbacks (SIGTERM, SIGKILL)
+- **Health Monitoring**: Process and HTTP health validation
+- **Automatic Cleanup**: Stale PID file detection and removal
+
+### Process Lifecycle
+
+1. **Start**: Creates PID file, spawns background process, validates startup
+2. **Monitor**: Health checks via HTTP endpoints and process signals
+3. **Stop**: Graceful API shutdown → SIGTERM → SIGKILL (if forced)
+4. **Cleanup**: Automatic PID file removal and resource cleanup
 
 ### Tiered Model System
 
@@ -112,6 +144,11 @@ curl -X POST http://127.0.0.1:8001/ai-enhance \
 #### `/metrics`
 - **Method**: GET  
 - **Returns**: Performance metrics, request counts, timing
+
+#### `/shutdown`
+- **Method**: POST
+- **Returns**: Graceful shutdown confirmation
+- **Note**: Used by `thinkflow daemon stop` command
 
 ## Configuration
 
@@ -250,9 +287,12 @@ For development and testing:
 
 ```bash
 # Run daemon in foreground with debug output
-thinkflow daemon --log-level debug
+thinkflow daemon start --no-background
 
-# Or with auto-reload (if implemented)
+# Or start legacy command for foreground mode
+thinkflow daemon
+
+# Direct uvicorn for development with auto-reload
 uvicorn thinkflow.daemon.app:app --reload --host 127.0.0.1 --port 8001
 ```
 
@@ -348,6 +388,10 @@ daemon:
 ### Health Monitoring
 
 ```bash
+# Use ThinkFlow's built-in status command (recommended)
+thinkflow daemon status
+
+# Or check via HTTP endpoints directly
 # Quick health check
 curl -f http://127.0.0.1:8001/health || echo "Daemon unhealthy"
 
@@ -427,10 +471,10 @@ journalctl -u thinkflow-daemon | grep "Processing time"
 ### Diagnostic Commands
 
 ```bash
-# Check daemon connectivity
-thinkflow daemon-status
+# Check daemon connectivity and detailed status
+thinkflow daemon status
 
-# Test transcription directly
+# Test transcription directly via HTTP
 curl -X POST http://127.0.0.1:8001/transcribe \
   -F "audio_file=@test.wav" \
   -F "live_mode=true"
@@ -440,6 +484,9 @@ watch -n 1 'curl -s http://127.0.0.1:8001/metrics | jq ".memory_usage"'
 
 # Check model loading
 curl -s http://127.0.0.1:8001/status | jq '.model_info'
+
+# Graceful shutdown test
+curl -X POST http://127.0.0.1:8001/shutdown
 ```
 
 ### Performance Profiling
@@ -491,9 +538,10 @@ For high-throughput scenarios, run multiple daemon instances:
 
 ```bash
 # Start multiple daemons on different ports
-thinkflow daemon --port 8001 &
-thinkflow daemon --port 8002 &
-thinkflow daemon --port 8003 &
+# Note: Requires configuration changes for different ports
+THINKFLOW_DAEMON_PORT=8001 thinkflow daemon start &
+THINKFLOW_DAEMON_PORT=8002 thinkflow daemon start &
+THINKFLOW_DAEMON_PORT=8003 thinkflow daemon start &
 
 # Use nginx or HAProxy for load balancing
 ```
