@@ -62,6 +62,16 @@ logging:
   max_file_size: 10485760          # Max log file size in bytes (10MB)
   backup_count: 5                  # Number of backup log files
 
+# Export configuration
+export:
+  obsidian_vault_path: null        # Auto-detect vault location (or specify path)
+  obsidian_folder: "00-Inbox"      # Default folder within vault
+  file_prefix: "ThinkFlow-"        # Prefix for exported files
+  include_frontmatter: true        # Include YAML frontmatter in exports
+  overwrite_existing: false        # Overwrite existing files
+  auto_create_directories: true    # Create directories if they don't exist
+  validate_vault_structure: true   # Validate Obsidian vault structure
+
 # Example environment variable overrides:
 # THINKFLOW_DATABASE_URL="sqlite:///./custom.db"
 # THINKFLOW_VOICE_GPU_MODEL="large-v3"

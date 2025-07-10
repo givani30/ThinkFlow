@@ -16,6 +16,7 @@ from .display_commands import show_command, today_command, list_command, search_
 from .data_commands import edit_command, delete_command
 from .config_commands import config_app
 from .daemon_commands import daemon_command, app as daemon_app
+from .export_commands import export_app
 
 console = Console()
 app = typer.Typer()
@@ -23,6 +24,7 @@ app = typer.Typer()
 # Add subcommands
 app.add_typer(config_app, name="config")
 app.add_typer(daemon_app, name="daemon")
+app.add_typer(export_app, name="export")
 
 # Initialize repository instance
 thought_repo = ThoughtRepository()

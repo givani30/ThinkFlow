@@ -154,6 +154,21 @@ class LoggingConfig:
 
 
 @dataclass
+class ExportConfig:
+    """Export configuration for various formats"""
+    # Obsidian vault settings
+    obsidian_vault_path: Optional[str] = None  # Auto-detect if None
+    obsidian_folder: str = "00-Inbox"          # Default export folder
+    file_prefix: str = "ThinkFlow-"            # File naming prefix
+    include_frontmatter: bool = True           # Add YAML frontmatter
+    overwrite_existing: bool = False           # Overwrite existing files
+    
+    # Export behavior
+    auto_create_directories: bool = True       # Create directories if missing
+    validate_vault_structure: bool = True     # Check for .obsidian folder
+
+
+@dataclass
 class ThinkFlowConfig:
     """Main ThinkFlow configuration"""
     database: DatabaseConfig = field(default_factory=DatabaseConfig)
@@ -163,6 +178,7 @@ class ThinkFlowConfig:
     cli: CLIDefaultsConfig = field(default_factory=CLIDefaultsConfig)
     daemon: DaemonConfig = field(default_factory=DaemonConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
+    export: ExportConfig = field(default_factory=ExportConfig)
 
 
 class ConfigManager:
