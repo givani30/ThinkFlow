@@ -210,29 +210,18 @@ class LiveVoiceCaptureProvider(VoiceCommon):
                             # Start live transcription after just 1 second (10 frames) for daemon
                             min_frames_for_live = 10 if daemon_available else frames_per_chunk
                             
-                            # Debug logging
-                            if is_recording and frame_count % 10 == 0:  # Every 10 frames (1 second)
-                                print(f"[DEBUG] frame_count={frame_count}, live_chunk_interval={live_chunk_interval}, all_frames={len(all_frames)}, min_frames={min_frames_for_live}")
-                                print(f"[DEBUG] modulo check: {frame_count % live_chunk_interval == 0}, frames check: {len(all_frames) > min_frames_for_live}")
-                            
                             if is_recording and frame_count % live_chunk_interval == 0 and len(all_frames) > min_frames_for_live:
-                                print(f"[DEBUG] Starting live transcription with {len(all_frames)} frames")
-                                
                                 # For daemon, use cumulative audio but with timeout to avoid lag
                                 if daemon_available:
                                     # Use cumulative audio for growing sentence but with timeout
                                     cumulative_audio = np.concatenate(all_frames)
-                                    print(f"[DEBUG] Calling daemon with {len(cumulative_audio)} audio samples")
                                     result = await daemon_helper.transcribe_live_chunk(cumulative_audio, samplerate, language)
-                                    print(f"[DEBUG] Daemon result: {result}")
                                 else:
                                     # Use direct transcription with ALL audio for growing sentence
                                     result = self._get_cumulative_transcription_with_language(all_frames, live_transcriber, language)
-                                    print(f"[DEBUG] Direct transcription result: {result}")
                                 
                                 if result:
                                     new_text, lang_detected = result
-                                    print(f"[DEBUG] Got text: '{new_text}', lang: {lang_detected}")
                                     
                                     # Set session language from first transcription
                                     if detected_session_language is None and lang_detected:
@@ -245,11 +234,6 @@ class LiveVoiceCaptureProvider(VoiceCommon):
                                         # Update Rich display with growing sentence
                                         live_text.plain = f"💬 {live_sentence}"
                                         live_display.update(live_text)
-                                        print(f"[DEBUG] Updated live sentence to: '{live_sentence}'")
-                                    else:
-                                        print(f"[DEBUG] No update - same text or empty")
-                                else:
-                                    print(f"[DEBUG] No result from transcription")
                             
                             # Check if we should stop (only when recording)
                             if is_recording and silent_chunks >= silence_chunks_needed:

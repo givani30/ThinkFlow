@@ -69,18 +69,14 @@ async def transcribe_audio_array_with_daemon(
     
     try:
         # Write audio array to temporary file
-        print(f"[DEBUG] Writing {len(audio_array)} samples to {temp_path}")
         sf.write(temp_path, audio_array, sample_rate)
         
         # Try daemon transcription
-        print(f"[DEBUG] Calling try_daemon_transcribe with {temp_path}")
         success, result = await try_daemon_transcribe(temp_path, language)
-        
-        print(f"[DEBUG] try_daemon_transcribe returned: success={success}, result={result}")
         return success, result
         
     except Exception as e:
-        print(f"[DEBUG] Exception in transcribe_audio_array_with_daemon: {e}")
+        # Audio processing failed
         return False, None
         
     finally:
@@ -230,29 +226,20 @@ class DaemonTranscriptionHelper:
         
         try:
             # Add timeout for live transcription to prevent lag
-            print(f"[DEBUG] Daemon helper: transcribing {len(audio_array)} samples at {sample_rate}Hz")
             success, result = await asyncio.wait_for(
                 transcribe_audio_array_with_daemon(audio_array, sample_rate, language),
-                timeout=2.0  # 2 second timeout for live chunks
+                timeout=5.0  # 5 second timeout for live chunks
             )
-            
-            print(f"[DEBUG] Daemon helper: success={success}, result={result}")
             
             if success and result:
                 text = result.get('text', '').strip()
                 detected_lang = result.get('language', 'unknown')
                 
-                print(f"[DEBUG] Daemon helper: text='{text}', len={len(text) if text else 0}")
-                
-                if text and len(text) > 3:  # Only return meaningful text
+                if text and len(text) > 1:  # Lower threshold for faster models
                     return (text, detected_lang)
-                else:
-                    print(f"[DEBUG] Daemon helper: text too short or empty")
-            else:
-                print(f"[DEBUG] Daemon helper: unsuccessful or no result")
         except asyncio.TimeoutError:
             # Skip this live update if daemon is too slow
-            print(f"[DEBUG] Daemon helper: timeout after 2 seconds")
+            pass
             return None
         
         return None
