@@ -66,16 +66,18 @@ class VoiceTranscriber:
     - Performance monitoring and metrics
     """
 
-    def __init__(self, force_cpu: bool = False, model_size: Optional[str] = None):
+    def __init__(self, force_cpu: bool = False, model_size: Optional[str] = None, use_live_models: bool = False):
         """
         Initialize the transcriber with optimal settings.
 
         Args:
             force_cpu: Force CPU usage even if GPU is available
             model_size: Override model size (e.g., "medium", "small", "large-v3-turbo")
+            use_live_models: Use live models (medium/tiny) instead of standard models (large/small)
         """
         self.force_cpu = force_cpu
         self.model_size_override = model_size
+        self.use_live_models = use_live_models
         self.model = None
         self.device = None
         self.model_name = None
@@ -102,7 +104,12 @@ class VoiceTranscriber:
         # Determine device and model
         if not self.force_cpu and not config.models.force_cpu and is_gpu_available():
             self.device = "cuda"
-            self.model_name = self.model_size_override or config.models.gpu_model
+            if self.model_size_override:
+                self.model_name = self.model_size_override
+            elif self.use_live_models:
+                self.model_name = config.models.live_gpu_model
+            else:
+                self.model_name = config.models.gpu_model
             self.compute_type = config.performance.compute_type_gpu
             try:
                 pynvml.nvmlInit()
@@ -122,7 +129,12 @@ class VoiceTranscriber:
             logger.info(f"Using GPU model: {self.model_name} with {self.compute_type}")
         else:
             self.device = "cpu"
-            self.model_name = self.model_size_override or config.models.cpu_model
+            if self.model_size_override:
+                self.model_name = self.model_size_override
+            elif self.use_live_models:
+                self.model_name = config.models.live_cpu_model
+            else:
+                self.model_name = config.models.cpu_model
             self.compute_type = config.performance.compute_type_cpu
             logger.info("Using CPU mode")
             logger.info(f"Using CPU model: {self.model_name} with {self.compute_type}")
@@ -164,7 +176,10 @@ class VoiceTranscriber:
     def transcribe_audio(
         self,
         audio_path: str | Path,
-        language: Optional[str] = None
+        language: Optional[str] = None,
+        beam_size: Optional[int] = None,
+        temperature: Optional[float] = None,
+        best_of: Optional[int] = None
     ) -> Dict[str, Any]:
         """
         Transcribe audio file with optimal performance settings.
@@ -199,10 +214,14 @@ class VoiceTranscriber:
             # Perform transcription with optimized settings
             # For mixed language: omit language parameter to let model detect per segment
             transcribe_params = {
-                "beam_size": config.performance.beam_size,
-                "temperature": config.performance.temperature,
+                "beam_size": beam_size if beam_size is not None else config.performance.beam_size,
+                "temperature": temperature if temperature is not None else config.performance.temperature,
                 "vad_filter": config.performance.vad_filter,
             }
+            
+            # Add best_of parameter if specified (for high-quality transcription)
+            if best_of is not None:
+                transcribe_params["best_of"] = best_of
 
             # Apply centralized multilingual configuration if available
             if hasattr(self, '_multilingual_config'):

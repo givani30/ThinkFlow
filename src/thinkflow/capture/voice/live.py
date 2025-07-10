@@ -10,6 +10,9 @@ import time
 import queue
 import threading
 import wave
+import asyncio
+import logging
+import signal
 from pathlib import Path
 from typing import Optional, Callable
 
@@ -29,6 +32,8 @@ except ImportError:
     sf = None
 
 from .common import VoiceCommon, CaptureResult, pyaudio, PYAUDIO_AVAILABLE
+
+logger = logging.getLogger(__name__)
 
 
 class LiveVoiceCaptureProvider(VoiceCommon):
@@ -150,10 +155,31 @@ class LiveVoiceCaptureProvider(VoiceCommon):
             console.print(f"✅ [green]Live model ready: {dummy_result.get('model', 'unknown')} on {dummy_result.get('device', 'unknown')}[/green]")
         start_time = time.time()
         
+        # Enhanced timing configuration
+        live_config = config.live_capture
+        daemon_update_interval = live_config.daemon_update_interval
+        direct_update_interval = live_config.direct_update_interval
+        min_audio_duration = live_config.min_audio_duration
+        max_chunk_duration = live_config.max_chunk_duration
+        adaptive_timing = live_config.adaptive_timing
+        fast_update_threshold = live_config.fast_update_threshold
+        
         # Live display state
         live_sentence = ""
         last_live_update = 0
+        last_speech_activity = 0
+        speech_activity_level = 0.0
         detected_session_language = None  # Will be set after first transcription
+        
+        # Stop flag for graceful interruption
+        stop_recording = threading.Event()
+        
+        def signal_handler(signum, frame):
+            console.print("\n🛑 [yellow]Stopping recording gracefully...[/yellow]")
+            stop_recording.set()
+        
+        # Set up signal handler for Ctrl+C
+        original_handler = signal.signal(signal.SIGINT, signal_handler)
         
         def callback(indata, frames, time, status):
             """Audio callback - runs in separate thread"""
@@ -178,22 +204,30 @@ class LiveVoiceCaptureProvider(VoiceCommon):
                     frames_per_chunk = int(chunk_duration / 0.1)  # chunks per live transcription
                     frame_count = 0
                     
-                    while True:
+                    while not stop_recording.is_set():
                         try:
                             frame = q.get(timeout=0.1)
                             frame_count += 1
                             
-                            # Improved RMS-based VAD with debugging
-                            # Convert to float and calculate RMS energy
+                            current_time = time.time()
+                            
+                            # Enhanced VAD with activity tracking
                             audio_data = frame.astype(np.float32).flatten()
                             rms_energy = np.sqrt(np.mean(audio_data ** 2)) * 1000  # Scale up for easier thresholds
                             has_speech = rms_energy > silence_threshold
                             
+                            # Track speech activity level for adaptive timing
+                            if has_speech:
+                                speech_activity_level = min(1.0, speech_activity_level + 0.1)
+                                last_speech_activity = current_time
+                            else:
+                                speech_activity_level = max(0.0, speech_activity_level - 0.05)
+                            
                             if has_speech:
                                 if not is_recording:
                                     is_recording = True
-                                    live_text.plain = "🎤 Recording..."
-                                    live_display.update(live_text)
+                                    console.print(f"\n🔴 [green]Recording started[/green]")
+                                
                                 all_frames.append(frame)
                                 silent_chunks = 0
                             else:
@@ -204,36 +238,74 @@ class LiveVoiceCaptureProvider(VoiceCommon):
                                 else:
                                     # Not recording yet, don't count silence
                                     pass
-                                
-                            # Show live transcription periodically when recording (less frequent for daemon)
-                            live_chunk_interval = frames_per_chunk * 2 if daemon_available else frames_per_chunk
-                            # Start live transcription after just 1 second (10 frames) for daemon
-                            min_frames_for_live = 10 if daemon_available else frames_per_chunk
                             
-                            if is_recording and frame_count % live_chunk_interval == 0 and len(all_frames) > min_frames_for_live:
-                                # For daemon, use cumulative audio but with timeout to avoid lag
-                                if daemon_available:
-                                    # Use cumulative audio for growing sentence but with timeout
-                                    cumulative_audio = np.concatenate(all_frames)
-                                    result = await daemon_helper.transcribe_live_chunk(cumulative_audio, samplerate, language)
+                            # **OPTIMIZED LIVE TRANSCRIPTION TIMING**
+                            recording_duration = current_time - start_time if is_recording else 0
+                            time_since_last_update = current_time - last_live_update
+                            
+                            # Determine update interval (adaptive or fixed)
+                            if adaptive_timing and daemon_available:
+                                # Faster updates during active speech
+                                if speech_activity_level > 0.7:
+                                    update_interval = fast_update_threshold  # 400ms during active speech
                                 else:
-                                    # Use direct transcription with ALL audio for growing sentence
-                                    result = self._get_cumulative_transcription_with_language(all_frames, live_transcriber, language)
-                                
-                                if result:
-                                    new_text, lang_detected = result
+                                    update_interval = daemon_update_interval  # 600ms during pauses
+                            else:
+                                update_interval = daemon_update_interval if daemon_available else direct_update_interval
+                            
+                            # Check if we should do live transcription
+                            should_update = (
+                                is_recording and 
+                                recording_duration >= min_audio_duration and
+                                time_since_last_update >= update_interval and
+                                len(all_frames) > 10  # At least 1 second of audio
+                            )
+                            
+                            if should_update:
+                                try:
+                                    if daemon_available:
+                                        # **OPTIMIZED: Send only recent audio to daemon**
+                                        max_frames = int(samplerate * max_chunk_duration / 0.1)  # Convert seconds to frame count
+                                        recent_frames = all_frames[-max_frames:] if len(all_frames) > max_frames else all_frames
+                                        
+                                        if len(recent_frames) > 0:
+                                            recent_audio = np.concatenate(recent_frames)
+                                            
+                                            # Use optimized daemon method
+                                            result = await daemon_helper.transcribe_live_chunk(
+                                                recent_audio, samplerate, detected_session_language or language
+                                            )
+                                            
+                                            if result and result[0]:
+                                                new_text, lang_detected = result
+                                                
+                                                # Set session language from first transcription
+                                                if detected_session_language is None and lang_detected != "unknown":
+                                                    detected_session_language = lang_detected
+                                                
+                                                # Update display if text changed
+                                                if new_text and new_text != live_sentence:
+                                                    live_sentence = new_text
+                                                    live_text.plain = f"💬 {live_sentence}"
+                                                    live_display.update(live_text)
                                     
-                                    # Set session language from first transcription
-                                    if detected_session_language is None and lang_detected:
-                                        detected_session_language = lang_detected
-                                        console.print(f"\n🌍 [cyan]Session language detected: {detected_session_language}[/cyan]")
+                                    else:
+                                        # Direct mode - use existing cumulative logic
+                                        result = self._get_cumulative_transcription_with_language(
+                                            all_frames, live_transcriber, detected_session_language or language
+                                        )
+                                        
+                                        if result:
+                                            new_text, lang_detected = result
+                                            if new_text and new_text != live_sentence:
+                                                live_sentence = new_text
+                                                live_text.plain = f"💬 {live_sentence}"
+                                                live_display.update(live_text)
                                     
-                                    if new_text and new_text != live_sentence:
-                                        live_sentence = new_text
-                                        last_live_update = time.time()
-                                        # Update Rich display with growing sentence
-                                        live_text.plain = f"💬 {live_sentence}"
-                                        live_display.update(live_text)
+                                    last_live_update = current_time
+                                    
+                                except Exception as e:
+                                    logger.debug(f"Live transcription error: {e}")
                             
                             # Check if we should stop (only when recording)
                             if is_recording and silent_chunks >= silence_chunks_needed:
@@ -266,47 +338,91 @@ class LiveVoiceCaptureProvider(VoiceCommon):
                                 live_display.update(live_text)
                                   
                         except queue.Empty:
+                            # Check if we should stop due to signal
+                            if stop_recording.is_set():
+                                break
                             continue
                         except KeyboardInterrupt:
-                            live_text.plain = f"💬 {live_sentence}\n❌ Stopped by user"
-                            live_display.update(live_text)
+                            # This shouldn't happen anymore due to signal handler
+                            stop_recording.set()
                             break
                         
+        except KeyboardInterrupt:
+            # This should be handled by signal handler, but just in case
+            stop_recording.set()
         except Exception as e:
             return self._create_error_result(f"Live capture failed: {e}")
+        finally:
+            # Restore original signal handler
+            signal.signal(signal.SIGINT, original_handler)
+        
+        # Check if we were stopped by user
+        if stop_recording.is_set():
+            console.print("🛑 [yellow]Processing interrupted recording...[/yellow]")
         
         if not all_frames:
             return self._create_error_result("No speech detected")
         
-        # Final transcription on complete audio
-        console.print("\n[bold blue][FINAL] Processing complete audio for final transcription...[/bold blue]")
+        # **HYBRID IMMEDIATE + ENHANCED TRANSCRIPTION FLOW**
+        console.print("\n[bold blue][FINAL] Processing complete audio with hybrid enhancement...[/bold blue]")
         try:
             full_audio = np.concatenate(all_frames)
-            # Use detected session language for consistency, fallback to original language parameter
+            recording_duration = time.time() - start_time
             final_language = detected_session_language or language
+            
             if detected_session_language:
                 console.print(f"[cyan][LANG] Using detected session language: {detected_session_language}[/cyan]")
             
+            # Phase 1: Get immediate result using live model
+            immediate_text = None
+            immediate_metadata = None
+            processing_method = "direct"
+            
             if daemon_available:
-                # Use daemon for final transcription
-                console.print("[dim]✓ Using daemon for final transcription[/dim]")
-                final_result = await daemon_helper.transcribe_final_audio(full_audio, samplerate, final_language)
-                
-                if final_result:
-                    final_text, transcription_metadata = final_result
-                else:
-                    return self._create_error_result("Final transcription failed")
-            else:
-                # Use direct transcription
-                console.print("[dim]⚠ Using direct processing for final transcription[/dim]")
+                # Try daemon live model first for immediate result
+                console.print("[dim]⚡ Getting immediate result from live model...[/dim]")
+                from ...daemon_client import try_daemon_live_transcribe
+                success, result = await try_daemon_live_transcribe(
+                    full_audio, samplerate, final_language
+                )
+                if success and result:
+                    immediate_text = result["text"]
+                    immediate_metadata = {"language": result["language"], "confidence": result.get("confidence", 0.0)}
+                    processing_method = "daemon_live"
+                    console.print(f"⚡ [green]Immediate result (live model): {immediate_text}[/green]")
+            
+            # Fallback to direct transcription if daemon failed
+            if not immediate_text:
+                console.print("[dim]⚠ Using direct processing for immediate result...[/dim]")
                 final_result = self._perform_final_transcription_from_array(
                     full_audio, samplerate, transcriber, final_language
                 )
                 
-                if not final_result:
-                    return self._create_error_result("Final transcription failed")
-                    
-                final_text, transcription_metadata = final_result
+                if final_result:
+                    immediate_text, immediate_metadata = final_result
+                    processing_method = "direct"
+                    console.print(f"⚡ [green]Immediate result: {immediate_text}[/green]")
+                else:
+                    return self._create_error_result("Immediate transcription failed")
+            
+            # Set up variables for the final result
+            final_text = immediate_text
+            transcription_metadata = immediate_metadata
+            
+            # Phase 2: Start background enhancement (non-blocking)
+            if daemon_available and immediate_text and len(immediate_text.strip()) > 3:
+                console.print(f"🔧 [dim]Starting background enhancement...[/dim]")
+                
+                # Create background enhancement task
+                enhancement_task = asyncio.create_task(
+                    self._background_enhance_transcription(
+                        full_audio, samplerate, immediate_text, 
+                        final_language, recording_duration
+                    )
+                )
+                
+                # Don't await - let it run in background
+                asyncio.create_task(self._cleanup_enhancement_task(enhancement_task))
             
             # Display final transcription with beautiful UI
             console = Console()
@@ -508,3 +624,62 @@ class LiveVoiceCaptureProvider(VoiceCommon):
             # Debug: uncomment this line to see live transcription errors
             # print(f"\\n[DEBUG] Cumulative transcription error: {e}")
             return None
+    
+    async def _background_enhance_transcription(
+        self, 
+        audio_data: np.ndarray, 
+        samplerate: int, 
+        original_text: str, 
+        language: Optional[str],
+        recording_duration: float
+    ) -> None:
+        """
+        Background task to enhance transcription with standard model and show notification.
+        
+        Args:
+            audio_data: Complete audio data
+            samplerate: Audio sample rate
+            original_text: Original transcription from live model
+            language: Detected language
+            recording_duration: Total recording time
+        """
+        try:
+            from ...daemon_client import try_daemon_enhance_transcription
+            from ...notifications import show_enhancement_notification
+            
+            # Try to get enhanced transcription
+            success, result = await try_daemon_enhance_transcription(
+                audio_data, samplerate, original_text, language
+            )
+            
+            if success and result:
+                enhanced_text = result["text"]
+                processing_time = result.get("processing_time", 0.0)
+                
+                # Show notification with enhancement
+                show_enhancement_notification(
+                    original_text, enhanced_text, processing_time
+                )
+                
+                logger.info(f"Background enhancement completed in {processing_time:.1f}s")
+            else:
+                logger.debug("Background enhancement not needed or failed")
+                
+        except Exception as e:
+            logger.error(f"Background enhancement failed: {e}")
+    
+    async def _cleanup_enhancement_task(self, task: asyncio.Task) -> None:
+        """
+        Clean up completed enhancement task.
+        
+        Args:
+            task: The enhancement task to clean up
+        """
+        try:
+            await task
+            logger.debug("Enhancement task completed successfully")
+        except Exception as e:
+            logger.error(f"Enhancement task failed: {e}")
+        finally:
+            # Task cleanup is automatic when it goes out of scope
+            pass

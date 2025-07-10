@@ -98,6 +98,16 @@ class LiveCaptureConfig:
     silence_threshold: float = 0.01
     vad_method: str = "energy"  # "energy" or "webrtc"
     min_chunk_size: int = 8192
+    
+    # Optimized timing controls  
+    daemon_update_interval: float = 1.5    # 1.5s updates for daemon (was too frequent at 0.6s)
+    direct_update_interval: float = 2.0    # 2s updates for direct mode  
+    min_audio_duration: float = 1.0        # Wait 1s before first transcription
+    max_chunk_duration: float = 4.0        # Send last 4s of audio to daemon (increased buffer)
+    
+    # Advanced options
+    adaptive_timing: bool = False          # Disable adaptive timing for now (causing too many requests)
+    fast_update_threshold: float = 1.0     # 1s updates during active speech (increased from 0.4s)
 
 
 @dataclass
@@ -114,9 +124,23 @@ class CLIDefaultsConfig:
 class DaemonConfig:
     """Daemon configuration"""
     host: str = "127.0.0.1"
-    port: int = 8000
-    warm_timeout: int = 900  # 15 minutes in seconds
+    port: int = 8001
+    warm_timeout: int = 900  # 15 minutes in seconds (deprecated - use caching config)
     log_level: str = "info"
+    
+    # Tiered caching system
+    live_model_timeout: int = 3600     # 1 hour for live models (frequent use)
+    standard_model_timeout: int = 300  # 5 minutes for standard models (infrequent use)
+    
+    # Memory management
+    enable_memory_pressure_handling: bool = True
+    memory_pressure_threshold: float = 0.85  # 85% memory usage threshold
+    
+    # Background enhancement
+    enable_background_enhancement: bool = True
+    enable_enhancement_notifications: bool = True
+    notification_timeout: int = 5  # seconds
+    show_improvement_preview: bool = True
 
 
 @dataclass

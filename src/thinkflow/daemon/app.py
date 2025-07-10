@@ -31,6 +31,7 @@ class TranscribeResponse(BaseModel):
     confidence: Optional[float] = None
     processing_time: float
     model_info: Dict[str, Any]
+    live_mode: Optional[bool] = None
 
 
 class StatusResponse(BaseModel):
@@ -124,7 +125,9 @@ async def health():
 @app.post("/transcribe", response_model=TranscribeResponse)
 async def transcribe_audio(
     audio_file: UploadFile = File(...),
-    language: Optional[str] = Form(None)
+    language: Optional[str] = Form(None),
+    live_mode: str = Form("false"),
+    beam_size: str = Form("5")
 ):
     """
     Transcribe uploaded audio file
@@ -132,6 +135,8 @@ async def transcribe_audio(
     Args:
         audio_file: Audio file to transcribe (WAV, MP3, etc.)
         language: Optional language code (e.g., 'en', 'nl')
+        live_mode: "true" for fast live transcription, "false" for high-quality
+        beam_size: Beam search size (1 for fast, 5 for quality)
     
     Returns:
         TranscribeResponse with transcription results
@@ -154,8 +159,27 @@ async def transcribe_audio(
             temp_file_path = temp_file.name
         
         try:
-            # Transcribe the audio file
-            result = voice_transcriber.transcribe_audio(temp_file_path, language=language)
+            # Prepare language parameter (None for auto-detection)
+            lang_param = language if language and language.lower() != "auto" else None
+            
+            # Optimize processing for live mode
+            if live_mode.lower() == "true":
+                # Use faster settings for live feedback
+                result = voice_transcriber.transcribe_audio(
+                    temp_file_path, 
+                    language=lang_param,
+                    beam_size=int(beam_size) if beam_size != "5" else 1,  # Faster beam search
+                    temperature=0.0,    # Deterministic
+                    best_of=1          # Single pass
+                )
+            else:
+                # Use high-quality settings for final transcription
+                result = voice_transcriber.transcribe_audio(
+                    temp_file_path, 
+                    language=lang_param,
+                    beam_size=int(beam_size),  # Use provided beam_size or default
+                    best_of=5          # Multiple passes for accuracy
+                )
             
             processing_time = (datetime.now() - start_time).total_seconds()
             _metrics["processing_times"].append(processing_time)
@@ -164,13 +188,18 @@ async def transcribe_audio(
             if len(_metrics["processing_times"]) > 1000:
                 _metrics["processing_times"] = _metrics["processing_times"][-1000:]
             
-            return TranscribeResponse(
-                text=result["text"],
-                language=result.get("language"),
-                confidence=result.get("confidence"),
-                processing_time=processing_time,
-                model_info=daemon.get_model_info()
-            )
+            response_data = {
+                "text": result["text"],
+                "language": result.get("language"),
+                "confidence": result.get("confidence"),
+                "processing_time": processing_time,
+                "model_info": daemon.get_model_info()
+            }
+            
+            # Add live_mode flag for debugging
+            response_data["live_mode"] = live_mode.lower() == "true"
+            
+            return TranscribeResponse(**response_data)
             
         finally:
             # Clean up temporary file

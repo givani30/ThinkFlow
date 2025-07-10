@@ -225,13 +225,16 @@ class DaemonTranscriptionHelper:
             return None
         
         try:
-            # Add timeout for live transcription to prevent lag
-            success, result = await asyncio.wait_for(
-                transcribe_audio_array_with_daemon(audio_array, sample_rate, language),
+            # Use optimized daemon client method with timeout
+            from ...daemon_client import get_daemon_client
+            
+            client = get_daemon_client()
+            result = await asyncio.wait_for(
+                client.transcribe_live_chunk(audio_array, sample_rate, language),
                 timeout=5.0  # 5 second timeout for live chunks
             )
             
-            if success and result:
+            if result:
                 text = result.get('text', '').strip()
                 detected_lang = result.get('language', 'unknown')
                 

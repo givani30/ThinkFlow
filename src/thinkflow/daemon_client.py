@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 from typing import Optional, Dict, Any, Tuple
 import httpx
+import numpy as np
 
 from .config import get_config
 
@@ -225,6 +226,169 @@ class DaemonClient:
             logger.error(f"Error getting daemon AI presets: {e}")
             return None
     
+    async def transcribe_live_chunk(self, audio_data: np.ndarray, samplerate: int, language: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """
+        Optimized transcription for live audio chunks.
+        
+        Args:
+            audio_data: NumPy array of audio samples
+            samplerate: Audio sample rate
+            language: Optional language hint
+            
+        Returns:
+            Transcription result optimized for live feedback
+        """
+        try:
+            # Convert numpy array to temporary WAV file
+            import tempfile
+            import soundfile as sf
+            
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as temp_file:
+                temp_path = temp_file.name
+                sf.write(temp_path, audio_data, samplerate)
+                temp_file.flush()
+                
+                try:
+                    # Use optimized settings for live transcription
+                    async with httpx.AsyncClient(timeout=10.0) as client:  # Shorter timeout for live
+                        files = {"audio_file": open(temp_path, "rb")}
+                        data = {
+                            "live_mode": "true",  # Signal to daemon this is a live chunk
+                            "beam_size": "1",     # Faster processing for live feedback
+                        }
+                        
+                        # Only add language if it's a valid language code (not "auto")
+                        if language and language != "auto":
+                            data["language"] = language
+                        
+                        response = await client.post(
+                            f"{self.daemon_url}/transcribe",
+                            files=files,
+                            data=data
+                        )
+                        
+                        files["audio_file"].close()
+                        
+                        if response.status_code == 200:
+                            result = response.json()
+                            # Return in format expected by live.py
+                            return {
+                                "text": result.get("text", ""),
+                                "language": result.get("language", "unknown"),
+                                "confidence": result.get("confidence", 0.0)
+                            }
+                        else:
+                            logger.error(f"Live transcription failed: {response.status_code}")
+                            return None
+                            
+                except Exception as e:
+                    logger.error(f"Error in live transcription: {e}")
+                    return None
+                    
+        except Exception as e:
+            logger.error(f"Error preparing live transcription: {e}")
+            return None
+            
+        finally:
+            # Clean up temp file
+            try:
+                import os
+                if 'temp_path' in locals():
+                    os.unlink(temp_path)
+            except:
+                pass
+    
+    async def transcribe_with_standard_model(self, audio_data: np.ndarray, samplerate: int, language: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """
+        Enhanced transcription using standard model for best quality.
+        
+        Args:
+            audio_data: NumPy array of audio samples
+            samplerate: Audio sample rate
+            language: Optional language hint
+            
+        Returns:
+            High-quality transcription result
+        """
+        try:
+            # Convert numpy array to temporary WAV file
+            import tempfile
+            import soundfile as sf
+            
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as temp_file:
+                temp_path = temp_file.name
+                sf.write(temp_path, audio_data, samplerate)
+                temp_file.flush()
+                
+                try:
+                    # Use standard model settings for high quality
+                    async with httpx.AsyncClient(timeout=60.0) as client:  # Longer timeout for quality
+                        files = {"audio_file": open(temp_path, "rb")}
+                        data = {
+                            "live_mode": "false",  # Use standard model for quality
+                            "beam_size": "5",      # High quality settings
+                        }
+                        
+                        # Only add language if it's a valid language code (not "auto")
+                        if language and language != "auto":
+                            data["language"] = language
+                        
+                        response = await client.post(
+                            f"{self.daemon_url}/transcribe",
+                            files=files,
+                            data=data
+                        )
+                        
+                        files["audio_file"].close()
+                        
+                        if response.status_code == 200:
+                            result = response.json()
+                            # Return in format expected by caller
+                            return {
+                                "text": result.get("text", ""),
+                                "language": result.get("language", "unknown"),
+                                "confidence": result.get("confidence", 0.0),
+                                "processing_time": result.get("processing_time", 0.0),
+                                "model_type": "standard"
+                            }
+                        else:
+                            logger.error(f"Standard transcription failed: {response.status_code}")
+                            return None
+                            
+                except Exception as e:
+                    logger.error(f"Error in standard transcription: {e}")
+                    return None
+                    
+        except Exception as e:
+            logger.error(f"Error preparing standard transcription: {e}")
+            return None
+            
+        finally:
+            # Clean up temp file
+            try:
+                import os
+                if 'temp_path' in locals():
+                    os.unlink(temp_path)
+            except:
+                pass
+    
+    async def check_enhancement_available(self) -> bool:
+        """
+        Check if background enhancement is available.
+        
+        Returns:
+            True if daemon supports background enhancement
+        """
+        try:
+            status = await self.get_status()
+            if status:
+                # Check if daemon has enhancement capabilities
+                return status.get("live_model_loaded", False)
+            return False
+        except Exception as e:
+            logger.error(f"Error checking enhancement availability: {e}")
+            return False
+    
     def stop_daemon(self):
         """Stop the daemon process if we started it."""
         if self.daemon_process:
@@ -320,4 +484,82 @@ async def try_daemon_ai_enhance(text: str, preset: str = "enhance", provider: st
         return True, result
     else:
         logger.warning("Daemon AI enhancement failed, falling back to direct processing")
+        return False, None
+
+
+async def try_daemon_live_transcribe(audio_data: np.ndarray, samplerate: int, language: Optional[str] = None) -> Tuple[bool, Optional[Dict[str, Any]]]:
+    """
+    Try to transcribe audio using live model with daemon.
+    
+    Args:
+        audio_data: Audio data as numpy array
+        samplerate: Sample rate
+        language: Optional language code
+        
+    Returns:
+        Tuple of (success, result_data)
+    """
+    client = get_daemon_client()
+    
+    # Check if daemon is running
+    is_running, _ = await client.check_daemon_status()
+    
+    # Try to start daemon if not running
+    if not is_running:
+        logger.info("Daemon not running, attempting to start...")
+        started = await client.start_daemon()
+        if not started:
+            logger.warning("Failed to start daemon for live transcription")
+            return False, None
+    
+    # Try live transcription
+    result = await client.transcribe_live_chunk(audio_data, samplerate, language)
+    if result:
+        return True, result
+    else:
+        logger.warning("Daemon live transcription failed")
+        return False, None
+
+
+async def try_daemon_enhance_transcription(
+    audio_data: np.ndarray, 
+    samplerate: int, 
+    original_text: str,
+    language: Optional[str] = None
+) -> Tuple[bool, Optional[Dict[str, Any]]]:
+    """
+    Try to enhance transcription using standard model with daemon.
+    
+    Args:
+        audio_data: Audio data as numpy array
+        samplerate: Sample rate
+        original_text: Original transcription from live model
+        language: Optional language code
+        
+    Returns:
+        Tuple of (success, enhanced_result_data)
+    """
+    client = get_daemon_client()
+    
+    # Check if enhancement is available
+    enhancement_available = await client.check_enhancement_available()
+    if not enhancement_available:
+        logger.debug("Enhancement not available")
+        return False, None
+    
+    # Try enhanced transcription
+    result = await client.transcribe_with_standard_model(audio_data, samplerate, language)
+    if result:
+        enhanced_text = result.get("text", "").strip()
+        original_clean = original_text.strip()
+        
+        # Only return success if there's meaningful improvement
+        if enhanced_text and enhanced_text != original_clean:
+            logger.info(f"Enhanced transcription: {len(original_clean)} -> {len(enhanced_text)} chars")
+            return True, result
+        else:
+            logger.debug("Enhanced transcription same as original")
+            return False, None
+    else:
+        logger.warning("Daemon enhancement failed")
         return False, None
