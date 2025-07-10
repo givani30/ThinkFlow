@@ -69,17 +69,24 @@ class ThinkFlowDaemon:
             
             logger.info("Stopping ThinkFlow daemon")
             
-            # Cancel timeout task if running
-            if self.timeout_task and not self.timeout_task.done():
-                self.timeout_task.cancel()
+            # Cancel timeout tasks if running
+            if self.live_timeout_task and not self.live_timeout_task.done():
+                self.live_timeout_task.cancel()
                 try:
-                    await self.timeout_task
+                    await self.live_timeout_task
                 except asyncio.CancelledError:
                     pass
             
-            # Unload model if loaded
-            if self.voice_transcriber is not None:
-                await self._unload_model()
+            if self.standard_timeout_task and not self.standard_timeout_task.done():
+                self.standard_timeout_task.cancel()
+                try:
+                    await self.standard_timeout_task
+                except asyncio.CancelledError:
+                    pass
+            
+            # Unload models if loaded
+            await self._unload_live_model()
+            await self._unload_standard_model()
             
             self.is_started = False
             logger.info("Daemon stopped")

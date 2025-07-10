@@ -138,36 +138,124 @@ async def get_daemon_model_info() -> Optional[Dict[str, Any]]:
         return None
 
 
-async def ensure_daemon_available() -> Tuple[bool, Optional[Dict[str, Any]]]:
+async def check_daemon_status_only() -> Tuple[bool, bool, Optional[Dict[str, Any]]]:
     """
-    Ensure daemon is available, attempting to start if necessary.
+    Check daemon status without attempting to start it.
     
     Returns:
-        Tuple of (is_available, model_info)
+        Tuple of (daemon_running, model_loaded, model_info)
     """
     from ...daemon_client import get_daemon_client
     
     try:
         client = get_daemon_client()
         
-        # Check if daemon is running
-        is_running, status = await client.check_daemon_status()
+        # Check if daemon is running with timeout
+        is_running, status = await asyncio.wait_for(
+            client.check_daemon_status(),
+            timeout=3.0  # 3 second timeout for status check
+        )
         
         if not is_running:
-            # Try to start daemon
-            started = await client.start_daemon()
-            if not started:
-                return False, None
-            
-            # Wait a moment for daemon to initialize
-            await asyncio.sleep(2.0)
+            return False, False, None
         
-        # Get model info
-        model_info = await get_daemon_model_info()
-        return True, model_info
+        # Get detailed status to check if model is loaded
+        status_info = await asyncio.wait_for(
+            client.get_status(),
+            timeout=3.0
+        )
+        
+        if status_info:
+            model_loaded = status_info.get('model_loaded', False)
+            model_info = status_info.get('model_info')
+            return True, model_loaded, model_info
+        else:
+            return True, False, None
+        
+    except asyncio.TimeoutError:
+        return False, False, None
+    except Exception:
+        return False, False, None
+
+
+async def trigger_daemon_model_load() -> bool:
+    """
+    Trigger daemon model loading by making a dummy transcription request.
+    
+    Returns:
+        True if model loading was triggered successfully
+    """
+    from ...daemon_client import get_daemon_client
+    
+    try:
+        client = get_daemon_client()
+        
+        # Create a small dummy audio file to trigger model loading
+        import tempfile
+        import soundfile as sf
+        import numpy as np
+        
+        # Create 0.1 seconds of silence
+        dummy_audio = np.zeros(int(16000 * 0.1), dtype=np.float32)
+        
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as temp_file:
+            temp_path = temp_file.name
+            sf.write(temp_path, dummy_audio, 16000)
+            temp_file.flush()
+            
+            try:
+                # Make a transcription request to trigger model loading
+                result = await asyncio.wait_for(
+                    client.transcribe_audio(temp_path, None),
+                    timeout=5.0
+                )
+                return result is not None
+            finally:
+                import os
+                try:
+                    os.unlink(temp_path)
+                except:
+                    pass
         
     except Exception:
-        return False, None
+        return False
+
+
+async def wait_for_daemon_model(max_wait_time: float = 30.0) -> Tuple[bool, Optional[Dict[str, Any]]]:
+    """
+    Wait for daemon model to be loaded.
+    
+    Args:
+        max_wait_time: Maximum time to wait in seconds
+        
+    Returns:
+        Tuple of (model_loaded, model_info)
+    """
+    from ...daemon_client import get_daemon_client
+    
+    start_time = asyncio.get_event_loop().time()
+    
+    while (asyncio.get_event_loop().time() - start_time) < max_wait_time:
+        try:
+            client = get_daemon_client()
+            status_info = await asyncio.wait_for(
+                client.get_status(),
+                timeout=2.0
+            )
+            
+            if status_info and status_info.get('model_loaded', False):
+                return True, status_info.get('model_info')
+            
+            # Wait a bit before checking again
+            await asyncio.sleep(1.0)
+            
+        except asyncio.TimeoutError:
+            await asyncio.sleep(1.0)
+            continue
+        except Exception:
+            return False, None
+    
+    return False, None
 
 
 class DaemonTranscriptionHelper:
@@ -190,10 +278,28 @@ class DaemonTranscriptionHelper:
         if self._daemon_checked:
             return self.daemon_available
         
-        self.daemon_available, self.model_info = await ensure_daemon_available()
-        self._daemon_checked = True
+        # Check daemon status without attempting startup
+        daemon_running, model_loaded, model_info = await check_daemon_status_only()
         
-        return self.daemon_available
+        if not daemon_running:
+            # Daemon not running - immediate fallback to direct processing
+            self.daemon_available = False
+            self.model_info = None
+            self._daemon_checked = True
+            return False
+        
+        if model_loaded:
+            # Daemon running and model loaded - ready to go
+            self.daemon_available = True
+            self.model_info = model_info
+            self._daemon_checked = True
+            return True
+        
+        # Daemon running but model not loaded yet - trigger loading and wait
+        self.daemon_available = True  # Daemon is available, just loading
+        self.model_info = None  # No model info yet
+        self._daemon_checked = True
+        return True
     
     def initialize_sync(self) -> bool:
         """
@@ -273,10 +379,17 @@ class DaemonTranscriptionHelper:
         
         if success and result:
             text = result.get('text', '').strip()
+            
+            # Calculate audio duration for speed ratio
+            audio_duration = len(audio_array) / sample_rate
+            processing_time = result.get('processing_time', 0.0)
+            
             metadata = {
                 'language': result.get('language', 'unknown'),
                 'language_probability': result.get('confidence', 0.0),
-                'speed_ratio': result.get('processing_time', 0.0),
+                'confidence': result.get('confidence', 0.0),
+                'processing_time': processing_time,
+                'speed_ratio': audio_duration / processing_time if processing_time > 0 else 0.0,
                 'daemon_used': True
             }
             
@@ -291,10 +404,42 @@ class DaemonTranscriptionHelper:
         Returns:
             Model info string
         """
-        if not self.daemon_available or not self.model_info:
+        if not self.daemon_available:
             return "daemon unavailable"
+        
+        if not self.model_info:
+            return "loading model..."
         
         model_name = self.model_info.get('model_name', 'unknown')
         device = self.model_info.get('device', 'unknown')
         
         return f"{model_name} on {device} (daemon)"
+    
+    async def wait_for_model_ready(self, max_wait_time: float = 30.0) -> bool:
+        """
+        Wait for daemon model to be ready.
+        
+        Args:
+            max_wait_time: Maximum time to wait in seconds
+            
+        Returns:
+            True if model is ready
+        """
+        if not self.daemon_available:
+            return False
+        
+        if self.model_info:  # Model already loaded
+            return True
+        
+        # First try to trigger model loading
+        loading_triggered = await trigger_daemon_model_load()
+        if not loading_triggered:
+            return False
+        
+        # Then wait for model to be ready
+        model_loaded, model_info = await wait_for_daemon_model(max_wait_time)
+        if model_loaded:
+            self.model_info = model_info
+            return True
+        
+        return False

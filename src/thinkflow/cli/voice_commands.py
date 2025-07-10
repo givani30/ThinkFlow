@@ -44,8 +44,8 @@ async def _process_voice_with_daemon_fallback(
     Returns:
         Result dictionary or None if failed
     """
-    # Show model info for non-file methods
-    if capture_method != "file":
+    # Show model info for non-file methods (but not for live, which handles its own display)
+    if capture_method not in ["file", "live"]:
         model_info = voice_provider.get_model_info()
         console.print(f"[blue]Ready with {model_info['model']} on {model_info['device']}[/blue]")
     

@@ -114,19 +114,44 @@ class LiveVoiceCaptureProvider(VoiceCommon):
         from .daemon_helpers import DaemonTranscriptionHelper
         daemon_helper = DaemonTranscriptionHelper()
         
-        # Try to initialize daemon connection
+        # Try to initialize daemon connection with timeout
         console.print("🔄 [blue]Initializing transcription system...[/blue]")
         try:
-            # Initialize daemon directly (we're now async)
-            daemon_available = await daemon_helper.initialize()
+            # Initialize daemon with timeout to prevent hanging
+            daemon_available = await asyncio.wait_for(
+                daemon_helper.initialize(), 
+                timeout=5.0  # 5 second timeout for initial check
+            )
             
             if daemon_available:
                 model_info = daemon_helper.get_model_display_info()
-                console.print(f"✅ [green]Daemon ready: {model_info}[/green]")
-                transcriber = None  # Will use daemon instead
-                live_transcriber = None  # Will use daemon instead
-            else:
-                console.print("⚠️ [yellow]Daemon unavailable, using direct processing[/yellow]")
+                
+                if "loading model" in model_info:
+                    console.print(f"🔄 [yellow]Daemon running, {model_info}[/yellow]")
+                    console.print("⏳ [blue]Waiting for model to be ready...[/blue]")
+                    
+                    # Wait for model to be ready
+                    model_ready = await asyncio.wait_for(
+                        daemon_helper.wait_for_model_ready(30.0),
+                        timeout=35.0
+                    )
+                    
+                    if model_ready:
+                        model_info = daemon_helper.get_model_display_info()
+                        console.print(f"✅ [green]Daemon ready: {model_info}[/green]")
+                        transcriber = None  # Will use daemon instead
+                        live_transcriber = None  # Will use daemon instead
+                    else:
+                        console.print("⚠️ [yellow]Daemon model loading timed out, using direct processing[/yellow]")
+                        daemon_available = False
+                else:
+                    console.print(f"✅ [green]Daemon ready: {model_info}[/green]")
+                    transcriber = None  # Will use daemon instead
+                    live_transcriber = None  # Will use daemon instead
+            
+            # If daemon not available, fall back to direct processing
+            if not daemon_available:
+                console.print("📋 [blue]Note: Daemon not running - using direct processing (run 'thinkflow daemon' for faster startup)[/blue]")
                 transcriber = self._get_transcriber()
                 live_transcriber = self._create_live_transcriber()
                 
@@ -138,12 +163,19 @@ class LiveVoiceCaptureProvider(VoiceCommon):
                     Path(f.name).unlink()  # Clean up
                 
                 console.print(f"✅ [green]Live model ready: {dummy_result.get('model', 'unknown')} on {dummy_result.get('device', 'unknown')}[/green]")
+                
+        except asyncio.TimeoutError:
+            console.print("⚠️ [yellow]Daemon initialization timed out, using direct processing[/yellow]")
+            daemon_available = False
         except Exception as e:
-            console.print(f"⚠️ [yellow]Daemon initialization failed: {e}[/yellow]")
-            console.print("🔄 [blue]Falling back to direct processing...[/blue]")
+            console.print(f"⚠️ [yellow]Daemon check failed: {e}[/yellow]")
+            daemon_available = False
+        
+        # Handle fallback case
+        if not daemon_available:
+            console.print("🔄 [blue]Loading models for direct processing...[/blue]")
             transcriber = self._get_transcriber()
             live_transcriber = self._create_live_transcriber()
-            daemon_available = False
             
             # Force actual model loading for fallback
             dummy_audio = np.zeros(int(samplerate * 0.1), dtype=np.float32)  # 0.1 second of silence
@@ -181,6 +213,9 @@ class LiveVoiceCaptureProvider(VoiceCommon):
         # Set up signal handler for Ctrl+C
         original_handler = signal.signal(signal.SIGINT, signal_handler)
         
+        # Only start recording after everything is ready
+        console.print(f"[dim][INFO] Will auto-stop after {silence_timeout}s of silence[/dim]")
+        
         def callback(indata, frames, time, status):
             """Audio callback - runs in separate thread"""
             if status:
@@ -189,7 +224,6 @@ class LiveVoiceCaptureProvider(VoiceCommon):
         
         # Create Rich display objects for live updating text
         live_text = Text("🎯 Waiting for speech...", style="cyan")
-        console.print(f"[dim][INFO] Will auto-stop after {silence_timeout}s of silence[/dim]")
         
         try:
             # Use Rich Live display for clean growing text
@@ -363,6 +397,11 @@ class LiveVoiceCaptureProvider(VoiceCommon):
         if not all_frames:
             return self._create_error_result("No speech detected")
         
+        # Ensure we have the complete audio for final transcription
+        # This is crucial when user presses Ctrl+C - we want ALL recorded audio
+        total_frames_captured = len(all_frames)
+        console.print(f"[dim]Captured {total_frames_captured} audio frames ({total_frames_captured * 0.1:.1f}s)[/dim]")
+        
         # **HYBRID IMMEDIATE + ENHANCED TRANSCRIPTION FLOW**
         console.print("\n[bold blue][FINAL] Processing complete audio with hybrid enhancement...[/bold blue]")
         try:
@@ -379,17 +418,15 @@ class LiveVoiceCaptureProvider(VoiceCommon):
             processing_method = "direct"
             
             if daemon_available:
-                # Try daemon live model first for immediate result
-                console.print("[dim]⚡ Getting immediate result from live model...[/dim]")
-                from ...daemon_client import try_daemon_live_transcribe
-                success, result = await try_daemon_live_transcribe(
+                # Try daemon for final result using the complete audio
+                console.print("[dim]✓ Using daemon for final transcription...[/dim]")
+                final_result = await daemon_helper.transcribe_final_audio(
                     full_audio, samplerate, final_language
                 )
-                if success and result:
-                    immediate_text = result["text"]
-                    immediate_metadata = {"language": result["language"], "confidence": result.get("confidence", 0.0)}
-                    processing_method = "daemon_live"
-                    console.print(f"⚡ [green]Immediate result (live model): {immediate_text}[/green]")
+                if final_result:
+                    immediate_text, immediate_metadata = final_result
+                    processing_method = "daemon"
+                    console.print(f"⚡ [green]Final daemon result: {immediate_text}[/green]")
             
             # Fallback to direct transcription if daemon failed
             if not immediate_text:
@@ -447,6 +484,31 @@ class LiveVoiceCaptureProvider(VoiceCommon):
             
             # Create metadata
             total_time = time.time() - start_time
+            
+            # Calculate proper speed ratio
+            audio_duration = len(all_frames) * 0.1  # Each frame is ~0.1s
+            processing_time = transcription_metadata.get('processing_time')
+            if processing_time is None:
+                processing_time = transcription_metadata.get('speed_ratio')
+            if processing_time is None:
+                processing_time = total_time
+            
+            # Ensure processing_time is valid
+            if processing_time and isinstance(processing_time, (int, float)) and processing_time > 0:
+                speed_ratio = audio_duration / processing_time
+            else:
+                speed_ratio = 0.0
+            
+            # Ensure we have proper language probability
+            lang_prob = transcription_metadata.get('language_probability', 0.0)
+            if lang_prob is None:
+                lang_prob = 0.0
+            if lang_prob == 0.0 and daemon_available:
+                # Daemon results might have confidence instead
+                confidence = transcription_metadata.get('confidence', 0.0)
+                if confidence is not None:
+                    lang_prob = confidence
+            
             metadata = self._create_transcription_metadata(
                 transcription_metadata,
                 "live_voice_sounddevice",
@@ -455,18 +517,18 @@ class LiveVoiceCaptureProvider(VoiceCommon):
                 vad_method="volume_based_realtime",
                 silence_timeout_used=silence_timeout,
                 session_language_detected=detected_session_language,
-                text_edited=False  # No editing since confirmation is removed
+                text_edited=False,  # No editing since confirmation is removed
+                speed_ratio=speed_ratio
             )
             
             # Performance and language info
-            lang_prob = transcription_metadata.get('language_probability', 0)
-            if lang_prob is not None:
-                console.print(f"[dim][Language: {transcription_metadata.get('language', 'unknown')} "
-                             f"({lang_prob:.3f})][/dim]")
+            language = transcription_metadata.get('language', 'unknown')
+            if lang_prob and lang_prob > 0:
+                console.print(f"[dim][Language: {language} ({lang_prob:.3f})][/dim]")
             else:
-                console.print(f"[dim][Language: {transcription_metadata.get('language', 'unknown')}][/dim]")
-            speed_ratio = transcription_metadata.get('speed_ratio', 0)
-            if speed_ratio is not None:
+                console.print(f"[dim][Language: {language}][/dim]")
+            
+            if speed_ratio and speed_ratio > 0:
                 console.print(f"[dim][Total time: {total_time:.1f}s, Speed: {speed_ratio:.1f}x real-time][/dim]")
             else:
                 console.print(f"[dim][Total time: {total_time:.1f}s][/dim]")
