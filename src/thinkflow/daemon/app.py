@@ -347,3 +347,28 @@ async def get_ai_presets():
         presets[preset_name] = get_preset_description(preset_name)
     
     return {"presets": presets}
+
+
+@app.post("/shutdown")
+async def shutdown_daemon():
+    """
+    Gracefully shutdown the daemon
+    
+    Returns:
+        Confirmation message
+    """
+    import asyncio
+    import os
+    import signal
+    
+    logger.info("Shutdown requested via API")
+    
+    # Schedule shutdown after sending response
+    def delayed_shutdown():
+        logger.info("Initiating graceful shutdown...")
+        os.kill(os.getpid(), signal.SIGTERM)
+    
+    # Use asyncio to delay shutdown so we can return a response
+    asyncio.get_event_loop().call_later(0.5, delayed_shutdown)
+    
+    return {"message": "Daemon shutdown initiated"}

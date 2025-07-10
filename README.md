@@ -94,12 +94,15 @@ ThinkFlow provides a simple and powerful command-line interface.
 For optimal performance, start the daemon first to enable instant voice processing:
 
 ```bash
-# Start the daemon for optimized performance
-thinkflow daemon
+# Start the daemon in background for optimized performance
+thinkflow daemon start
 
-# In another terminal, capture thoughts with zero startup delay
+# Capture thoughts with zero startup delay
 thinkflow live                                  # Real-time transcription
 thinkflow voice --max-duration 60              # Traditional recording
+
+# Check daemon status
+thinkflow daemon status
 ```
 
 ### Core Commands
@@ -141,14 +144,23 @@ thinkflow delete
 #### Daemon Management
 
 ```bash
-# Start the daemon for optimized performance
+# Start the daemon in background (recommended)
+thinkflow daemon start
+
+# Start the daemon in foreground
+thinkflow daemon start --no-background
+
+# Check daemon status with detailed information
+thinkflow daemon status
+
+# Stop the running daemon
+thinkflow daemon stop
+
+# Restart the daemon
+thinkflow daemon restart
+
+# Legacy command (still works)
 thinkflow daemon
-
-# Check daemon status
-thinkflow daemon-status
-
-# Stop the daemon
-thinkflow daemon-stop
 ```
 
 ### Command Options
@@ -222,12 +234,18 @@ ThinkFlow includes a JIT (Just-In-Time) caching daemon that dramatically improve
 
 ### Usage
 ```bash
-# Start daemon (run once)
-thinkflow daemon
+# Start daemon in background (recommended)
+thinkflow daemon start
 
 # All voice commands now use optimized processing
 thinkflow live    # ✅ Instant startup
 thinkflow voice   # ✅ Instant startup
+
+# Check daemon status anytime
+thinkflow daemon status
+
+# Stop when done
+thinkflow daemon stop
 ```
 
 For advanced daemon usage and troubleshooting, see [Daemon Guide](docs/DAEMON.md).

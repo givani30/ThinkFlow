@@ -15,13 +15,14 @@ from .text_commands import capture_command, query_command
 from .display_commands import show_command, today_command, list_command, search_command
 from .data_commands import edit_command, delete_command
 from .config_commands import config_app
-from .daemon_commands import daemon_command
+from .daemon_commands import daemon_command, app as daemon_app
 
 console = Console()
 app = typer.Typer()
 
-# Add config subcommand
+# Add subcommands
 app.add_typer(config_app, name="config")
+app.add_typer(daemon_app, name="daemon")
 
 # Initialize repository instance
 thought_repo = ThoughtRepository()
@@ -127,10 +128,10 @@ def delete():
     delete_command()
 
 
-# Daemon command
-@app.command()
+# Legacy daemon command for backward compatibility  
+@app.command(hidden=True)
 def daemon():
-    """Start the ThinkFlow JIT caching daemon"""
+    """Start the ThinkFlow JIT caching daemon (legacy - use 'thinkflow daemon start')"""
     daemon_command()
 
 
