@@ -127,7 +127,8 @@ async def transcribe_audio(
     audio_file: UploadFile = File(...),
     language: Optional[str] = Form(None),
     live_mode: str = Form("false"),
-    beam_size: str = Form("5")
+    beam_size: str = Form("5"),
+    use_standard_model: str = Form("false")
 ):
     """
     Transcribe uploaded audio file
@@ -137,6 +138,7 @@ async def transcribe_audio(
         language: Optional language code (e.g., 'en', 'nl')
         live_mode: "true" for fast live transcription, "false" for high-quality
         beam_size: Beam search size (1 for fast, 5 for quality)
+        use_standard_model: "true" to force use of the standard (high-quality) model
     
     Returns:
         TranscribeResponse with transcription results
@@ -147,8 +149,12 @@ async def transcribe_audio(
     start_time = datetime.now()
     
     try:
-        # Ensure model is loaded
-        voice_transcriber = await daemon.ensure_model_loaded()
+        # Determine which model to use
+        if use_standard_model.lower() == "true":
+            voice_transcriber = await daemon.ensure_standard_model_loaded()
+        else:
+            voice_transcriber = await daemon.ensure_live_model_loaded()
+
         if not voice_transcriber:
             raise HTTPException(status_code=503, detail="Voice transcriber not available")
         
@@ -188,12 +194,17 @@ async def transcribe_audio(
             if len(_metrics["processing_times"]) > 1000:
                 _metrics["processing_times"] = _metrics["processing_times"][-1000:]
             
+            model_info = (
+                daemon.get_standard_model_info() if use_standard_model.lower() == "true" 
+                else daemon.get_live_model_info()
+            )
+
             response_data = {
                 "text": result["text"],
                 "language": result.get("language"),
                 "confidence": result.get("confidence"),
                 "processing_time": processing_time,
-                "model_info": daemon.get_model_info()
+                "model_info": model_info
             }
             
             # Add live_mode flag for debugging

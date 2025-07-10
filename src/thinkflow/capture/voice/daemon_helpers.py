@@ -373,28 +373,40 @@ class DaemonTranscriptionHelper:
         if not self.daemon_available:
             return None
         
-        success, result = await transcribe_audio_array_with_daemon(
-            audio_array, sample_rate, language
-        )
-        
-        if success and result:
-            text = result.get('text', '').strip()
+        # Save audio to a temporary file to pass to the standard model transcriber
+        temp_path = save_audio_array_to_temp_file(audio_array, sample_rate)
+        if not temp_path:
+            return None
+
+        try:
+            # Use the standard model for final, high-quality transcription
+            success, result = await try_daemon_transcribe(temp_path, language, use_standard_model=True)
             
-            # Calculate audio duration for speed ratio
-            audio_duration = len(audio_array) / sample_rate
-            processing_time = result.get('processing_time', 0.0)
-            
-            metadata = {
-                'language': result.get('language', 'unknown'),
-                'language_probability': result.get('confidence', 0.0),
-                'confidence': result.get('confidence', 0.0),
-                'processing_time': processing_time,
-                'speed_ratio': audio_duration / processing_time if processing_time > 0 else 0.0,
-                'daemon_used': True
-            }
-            
-            return (text, metadata)
-        
+            if success and result:
+                text = result.get('text', '').strip()
+                
+                # Calculate audio duration for speed ratio
+                audio_duration = len(audio_array) / sample_rate
+                processing_time = result.get('processing_time', 0.0)
+                
+                metadata = {
+                    'language': result.get('language', 'unknown'),
+                    'language_probability': result.get('confidence', 0.0),
+                    'confidence': result.get('confidence', 0.0),
+                    'processing_time': processing_time,
+                    'speed_ratio': audio_duration / processing_time if processing_time > 0 else 0.0,
+                    'daemon_used': True,
+                    'model_type': result.get('model_type', 'standard')
+                }
+                
+                return (text, metadata)
+        finally:
+            # Clean up the temporary file
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+
         return None
     
     def get_model_display_info(self) -> str:

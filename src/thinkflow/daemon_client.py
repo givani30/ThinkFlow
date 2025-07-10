@@ -99,13 +99,14 @@ class DaemonClient:
             logger.error(f"Failed to start daemon: {e}")
             return False
     
-    async def transcribe_audio(self, audio_path: str, language: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    async def transcribe_audio(self, audio_path: str, language: Optional[str] = None, use_standard_model: bool = False) -> Optional[Dict[str, Any]]:
         """
         Transcribe audio file using the daemon.
         
         Args:
             audio_path: Path to the audio file
             language: Optional language code
+            use_standard_model: Whether to request the standard model
             
         Returns:
             Transcription result or None if failed
@@ -114,7 +115,7 @@ class DaemonClient:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
                 # Prepare the request
                 files = {"audio_file": open(audio_path, "rb")}
-                data = {}
+                data = {"use_standard_model": str(use_standard_model).lower()}
                 if language:
                     data["language"] = language
                 
@@ -420,13 +421,18 @@ def get_daemon_client() -> DaemonClient:
     return _daemon_client
 
 
-async def try_daemon_transcribe(audio_path: str, language: Optional[str] = None) -> Tuple[bool, Optional[Dict[str, Any]]]:
+async def try_daemon_transcribe(
+    audio_path: str, 
+    language: Optional[str] = None,
+    use_standard_model: bool = False
+) -> Tuple[bool, Optional[Dict[str, Any]]]:
     """
     Try to transcribe audio using the daemon with automatic startup.
     
     Args:
         audio_path: Path to audio file
         language: Optional language code
+        use_standard_model: Whether to request the standard (high-quality) model
         
     Returns:
         Tuple of (success, result_data)
@@ -445,7 +451,8 @@ async def try_daemon_transcribe(audio_path: str, language: Optional[str] = None)
             return False, None
     
     # Try transcription
-    result = await client.transcribe_audio(audio_path, language)
+    result = await client.transcribe_audio(audio_path, language, use_standard_model)
+        
     if result:
         return True, result
     else:

@@ -426,7 +426,7 @@ class LiveVoiceCaptureProvider(VoiceCommon):
                 if final_result:
                     immediate_text, immediate_metadata = final_result
                     processing_method = "daemon"
-                    console.print(f"⚡ [green]Final daemon result: {immediate_text}[/green]")
+                    console.print(f"⚡ [green]Final daemon result ({immediate_metadata.get('model_type', 'unknown')} model): {immediate_text}[/green]")
             
             # Fallback to direct transcription if daemon failed
             if not immediate_text:
