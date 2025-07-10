@@ -2,6 +2,7 @@ from sqlmodel import Session, select
 from .models import Thought, AIInteraction
 from collections.abc import Sequence
 from typing import Optional
+from collections import defaultdict
 
 class ThoughtRepository:
     """Repository for managing Thought entities and their AI interactions with dependency injection."""
@@ -29,54 +30,73 @@ class ThoughtRepository:
             select(Thought).order_by(Thought.timestamp.desc())
         ).all()
     
-    def get_thoughts_with_interactions(self, session: Session, limit: int = 20) -> list[dict]:
-        """Get thoughts with their AI interactions for display purposes."""
-        thoughts = self.get_thoughts(session, limit)
-        result = []
+    def _build_thoughts_with_interactions_query(self, session: Session, where_clause=None, limit=None):
+        """Build the base query for thoughts with interactions to avoid N+1."""
+        query = (
+            select(Thought, AIInteraction)
+            .outerjoin(AIInteraction, Thought.id == AIInteraction.thought_id)
+        )
         
-        for thought in thoughts:
-            interactions = self.get_interactions_for_thought(session, thought.id)
+        if where_clause is not None:
+            query = query.where(where_clause)
+        
+        # Always order chronologically (oldest first, most recent last)
+        query = query.order_by(Thought.timestamp.asc(), AIInteraction.timestamp.desc())
+        
+        if limit:
+            query = query.limit(limit * 10)  # Fetch more rows to account for multiple interactions per thought
+        
+        return query
+
+    def _group_thoughts_and_interactions(self, results, limit=None):
+        """Group query results by thought and return structured data."""
+        thoughts_map = {}
+        interactions_map = defaultdict(list)
+        
+        for thought, interaction in results:
+            if thought.id not in thoughts_map:
+                thoughts_map[thought.id] = thought
+            if interaction:
+                interactions_map[thought.id].append(interaction)
+        
+        # Return thoughts with their interactions (chronological order maintained)
+        result = []
+        thought_ids = list(thoughts_map.keys())
+        if limit:
+            thought_ids = thought_ids[:limit]
+            
+        for thought_id in thought_ids:
+            thought = thoughts_map[thought_id]
+            interactions = interactions_map[thought_id]
             result.append({
                 'thought': thought,
                 'interactions': interactions
             })
         
         return result
+
+    def get_thoughts_with_interactions(self, session: Session, limit: int = 20) -> list[dict]:
+        """Get thoughts with their AI interactions for display purposes."""
+        query = self._build_thoughts_with_interactions_query(session, limit=limit)
+        results = session.exec(query).all()
+        return self._group_thoughts_and_interactions(results, limit)
     
     def search_thoughts_with_interactions(self, session: Session, query: str) -> list[dict]:
         """Search thoughts with their AI interactions for display purposes."""
-        thoughts = self.search_thoughts(session, query)
-        result = []
-        
-        for thought in thoughts:
-            interactions = self.get_interactions_for_thought(session, thought.id)
-            result.append({
-                'thought': thought,
-                'interactions': interactions
-            })
-        
-        return result
+        where_clause = Thought.content.ilike(f"%{query}%")
+        search_query = self._build_thoughts_with_interactions_query(session, where_clause=where_clause)
+        results = session.exec(search_query).all()
+        return self._group_thoughts_and_interactions(results)
     
     def get_today_thoughts_with_interactions(self, session: Session) -> list[dict]:
         """Get today's thoughts with their AI interactions."""
         from datetime import datetime
         today_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         
-        thoughts = session.exec(
-            select(Thought)
-            .where(Thought.timestamp >= today_start)
-            .order_by(Thought.timestamp.desc())
-        ).all()
-        
-        result = []
-        for thought in thoughts:
-            interactions = self.get_interactions_for_thought(session, thought.id)
-            result.append({
-                'thought': thought,
-                'interactions': interactions
-            })
-        
-        return result
+        where_clause = Thought.timestamp >= today_start
+        query = self._build_thoughts_with_interactions_query(session, where_clause=where_clause)
+        results = session.exec(query).all()
+        return self._group_thoughts_and_interactions(results)
     
     def get_thoughts(self, session: Session, limit: int = 20) -> Sequence[Thought]:
         """Retrieves thoughts with limit, ordered by timestamp (newest first)."""
