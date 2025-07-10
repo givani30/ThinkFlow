@@ -283,7 +283,7 @@ class LiveVoiceCaptureProvider(VoiceCommon):
             
             self._show_live_success_summary(console, metadata)
             
-            return self._create_success_result(thought, metadata)
+            return self._create_success_result(thought=thought, metadata=metadata)
             
         except Exception as e:
             return self._create_error_result(f"Final processing failed: {e}")

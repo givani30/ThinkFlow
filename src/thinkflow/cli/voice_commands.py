@@ -286,21 +286,21 @@ async def live_command_async(
         
         voice_provider = VoiceCaptureProvider(force_cpu=force_cpu)
         
-        # Process with daemon fallback
-        result = await _process_voice_with_daemon_fallback(
-            voice_provider, max_duration, language, "live",
-            silence_timeout=silence_timeout, chunk_duration=chunk_duration
+        result = await voice_provider.capture_live(
+            max_duration=max_duration,
+            silence_timeout=silence_timeout,
+            chunk_duration=chunk_duration,
+            language=language
         )
         
-        if result:
-            # The live capture provider now handles its own success message and saving.
-            pass
+        if result and result.success:
+            _save_voice_result(result)
         
     except ImportError as e:
         console.print(f"[red]Missing dependencies: {e}[/red]")
         console.print("[yellow]Install with: uv add faster-whisper pyaudio numpy[/yellow]")
     except Exception as e:
-        console.print(f"[red]Live voice capture failed: {e}[/red]")
+        console.print(f"[red]Live voice capture failed: {e}")
 
 
 def live_command(

@@ -154,21 +154,21 @@ class VoiceCommon(BaseCaptureProvider):
         capture_method: str,
         **additional_metadata
     ) -> Dict[str, Any]:
-        """Create standardized metadata for transcription results"""
+        """Create standardized metadata for transcription results."""
+        result = result or {}
+        
         metadata = {
             "capture_method": capture_method,
-            "transcription_time": result.get("processing_time", result.get("transcription_time", 0)),
-            "speed_ratio": result.get("speed_ratio", 0),
-            "language": result.get("language", "unknown"),
-            "language_confidence": result.get("language_probability", result.get("confidence", 0)),
-            "model_used": result.get("model", result.get("model_name", "unknown")),
-            "device_used": result.get("device", "unknown"),
-            "audio_duration": result.get("duration", 0),
+            "processing_time": result.get("processing_time", result.get("transcription_time", 0.0)) or 0.0,
+            "speed_ratio": result.get("speed_ratio", 0.0) or 0.0,
+            "language": result.get("language", "unknown") or "unknown",
+            "language_confidence": result.get("language_probability", result.get("confidence", 0.0)) or 0.0,
+            "model_used": result.get("model", result.get("model_name", "unknown")) or "unknown",
+            "device_used": result.get("device", "unknown") or "unknown",
+            "audio_duration": result.get("duration", 0.0) or 0.0,
         }
         
-        # Add any additional metadata
         metadata.update(additional_metadata)
-        
         return metadata
     
     def get_model_info(self) -> Dict[str, Any]:
