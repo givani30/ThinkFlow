@@ -148,21 +148,6 @@ class LiveVoiceCaptureProvider(VoiceCommon):
                     console.print(f"✅ [green]Daemon ready: {model_info}[/green]")
                     transcriber = None  # Will use daemon instead
                     live_transcriber = None  # Will use daemon instead
-            
-            # If daemon not available, fall back to direct processing
-            if not daemon_available:
-                console.print("📋 [blue]Note: Daemon not running - using direct processing (run 'thinkflow daemon' for faster startup)[/blue]")
-                transcriber = self._get_transcriber()
-                live_transcriber = self._create_live_transcriber()
-                
-                # Force actual model loading by creating a tiny dummy audio file and transcribing it
-                dummy_audio = np.zeros(int(samplerate * 0.1), dtype=np.float32)  # 0.1 second of silence
-                with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-                    sf.write(f.name, dummy_audio, samplerate)
-                    dummy_result = live_transcriber.transcribe_audio(f.name)
-                    Path(f.name).unlink()  # Clean up
-                
-                console.print(f"✅ [green]Live model ready: {dummy_result.get('model', 'unknown')} on {dummy_result.get('device', 'unknown')}[/green]")
                 
         except asyncio.TimeoutError:
             console.print("⚠️ [yellow]Daemon initialization timed out, using direct processing[/yellow]")
@@ -173,6 +158,7 @@ class LiveVoiceCaptureProvider(VoiceCommon):
         
         # Handle fallback case
         if not daemon_available:
+            console.print("📋 [blue]Note: Daemon not running - using direct processing (run 'thinkflow daemon' for faster startup)[/blue]")
             console.print("🔄 [blue]Loading models for direct processing...[/blue]")
             transcriber = self._get_transcriber()
             live_transcriber = self._create_live_transcriber()
