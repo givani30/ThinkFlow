@@ -3,6 +3,7 @@ from .models import Thought, AIInteraction
 from collections.abc import Sequence
 from typing import Optional
 from collections import defaultdict
+from datetime import datetime
 
 class ThoughtRepository:
     """Repository for managing Thought entities and their AI interactions with dependency injection."""
@@ -190,4 +191,27 @@ class ThoughtRepository:
         for interaction in interactions:
             session.delete(interaction)
         return count
+    
+    # Date-based query methods for export functionality
+    def get_thoughts_by_date_range(self, session: Session, start_date: datetime, end_date: datetime) -> Sequence[Thought]:
+        """Get thoughts within a specific date range."""
+        return session.exec(
+            select(Thought)
+            .where(Thought.timestamp >= start_date)
+            .where(Thought.timestamp <= end_date)
+            .order_by(Thought.timestamp.asc())
+        ).all()
+    
+    def get_thoughts_by_date(self, session: Session, date: datetime) -> Sequence[Thought]:
+        """Get thoughts for a specific date (day)."""
+        start_of_day = date.replace(hour=0, minute=0, second=0, microsecond=0)
+        end_of_day = date.replace(hour=23, minute=59, second=59, microsecond=999999)
+        return self.get_thoughts_by_date_range(session, start_of_day, end_of_day)
+    
+    def get_thoughts_last_n_days(self, session: Session, days: int) -> Sequence[Thought]:
+        """Get thoughts from the last N days."""
+        from datetime import timedelta
+        end_date = datetime.now()
+        start_date = end_date - timedelta(days=days)
+        return self.get_thoughts_by_date_range(session, start_date, end_date)
 
