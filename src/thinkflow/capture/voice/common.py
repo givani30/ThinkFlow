@@ -157,11 +157,11 @@ class VoiceCommon(BaseCaptureProvider):
         """Create standardized metadata for transcription results"""
         metadata = {
             "capture_method": capture_method,
-            "transcription_time": result.get("transcription_time", 0),
+            "transcription_time": result.get("processing_time", result.get("transcription_time", 0)),
             "speed_ratio": result.get("speed_ratio", 0),
-            "detected_language": result.get("language", "unknown"),
-            "language_confidence": result.get("language_probability", 0),
-            "model_used": result.get("model", "unknown"),
+            "language": result.get("language", "unknown"),
+            "language_confidence": result.get("language_probability", result.get("confidence", 0)),
+            "model_used": result.get("model", result.get("model_name", "unknown")),
             "device_used": result.get("device", "unknown"),
             "audio_duration": result.get("duration", 0),
         }

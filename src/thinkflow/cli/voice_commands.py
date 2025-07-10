@@ -214,8 +214,8 @@ def voice_command(
         ))
         
         if result:
-            _save_voice_result(result)
-            _show_performance_info(result.metadata)
+            # The live capture provider now handles its own success message and saving.
+            pass
         
     except ImportError as e:
         console.print(f"[red]Missing dependencies: {e}[/red]")
@@ -293,8 +293,8 @@ async def live_command_async(
         )
         
         if result:
-            _save_voice_result(result)
-            _show_performance_info(result.metadata, show_live_stats=True)
+            # The live capture provider now handles its own success message and saving.
+            pass
         
     except ImportError as e:
         console.print(f"[red]Missing dependencies: {e}[/red]")
