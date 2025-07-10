@@ -5,7 +5,9 @@ Contains shared functionality used by both standard and live voice capture modes
 """
 
 import tempfile
+import time
 import wave
+import threading
 from pathlib import Path
 from typing import Optional, Dict, Any, Tuple
 import numpy as np
@@ -176,3 +178,145 @@ class VoiceCommon(BaseCaptureProvider):
         if self.transcriber is None:
             self.transcriber = VoiceTranscriber(force_cpu=self.force_cpu)
         return self.transcriber.get_model_info()
+    
+    def _create_audio_stream(self):
+        """Create and configure audio stream for recording."""
+        if not PYAUDIO_AVAILABLE:
+            raise RuntimeError("PyAudio is not available for audio recording")
+        
+        try:
+            audio = pyaudio.PyAudio()
+            stream = audio.open(
+                format=self.FORMAT,
+                channels=self.CHANNELS,
+                rate=self.RATE,
+                input=True,
+                frames_per_buffer=self.CHUNK
+            )
+            return audio, stream
+        except Exception as e:
+            raise RuntimeError(f"Failed to initialize audio stream: {e}")
+    
+    def _save_frames_to_file(self, frames: list, audio_instance) -> str:
+        """Save recorded audio frames to temporary WAV file."""
+        temp_file = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+        temp_path = temp_file.name
+        temp_file.close()
+        
+        try:
+            with wave.open(temp_path, 'wb') as wf:
+                wf.setnchannels(self.CHANNELS)
+                wf.setsampwidth(audio_instance.get_sample_size(self.FORMAT))
+                wf.setframerate(self.RATE)
+                wf.writeframes(b''.join(frames))
+            return temp_path
+        except Exception as e:
+            # Cleanup on error
+            if Path(temp_path).exists():
+                Path(temp_path).unlink()
+            raise RuntimeError(f"Failed to save audio file: {e}")
+    
+    def _cleanup_audio_resources(self, audio_instance, stream, temp_files: list = None):
+        """Clean up audio resources and temporary files."""
+        try:
+            if stream:
+                stream.stop_stream()
+                stream.close()
+        except:
+            pass
+        
+        try:
+            if audio_instance:
+                audio_instance.terminate()
+        except:
+            pass
+        
+        # Clean up temporary files
+        if temp_files:
+            for temp_file in temp_files:
+                try:
+                    if temp_file and Path(temp_file).exists():
+                        Path(temp_file).unlink()
+                except:
+                    pass
+    
+    def _record_with_manual_stop(self, max_duration: float, on_duration_update=None) -> Optional[str]:
+        """Record audio with manual stop control (press ENTER to stop)."""
+        audio, stream = self._create_audio_stream()
+        
+        frames = []
+        recording = True
+        start_time = None
+        
+        def listen_for_stop():
+            nonlocal recording
+            input()  # Wait for Enter key
+            recording = False
+        
+        # Start listening for key press in separate thread
+        stop_thread = threading.Thread(target=listen_for_stop)
+        stop_thread.daemon = True
+        stop_thread.start()
+        
+        try:
+            start_time = time.time()
+            
+            while recording:
+                try:
+                    data = stream.read(self.CHUNK, exception_on_overflow=False)
+                    frames.append(data)
+                    
+                    # Check max duration
+                    duration = time.time() - start_time
+                    if duration >= max_duration:
+                        recording = False
+                        break
+                    
+                    # Call duration update callback if provided
+                    if on_duration_update:
+                        on_duration_update(duration, len(frames))
+                        
+                except Exception as e:
+                    recording = False
+                    break
+            
+            if not frames:
+                return None
+            
+            # Save frames to file
+            temp_path = self._save_frames_to_file(frames, audio)
+            return temp_path
+            
+        except Exception as e:
+            raise RuntimeError(f"Recording failed: {e}")
+        finally:
+            self._cleanup_audio_resources(audio, stream)
+    
+    def _validate_transcription_result(self, result: Dict[str, Any]) -> bool:
+        """Validate that transcription result contains meaningful content."""
+        if not result:
+            return False
+        
+        text = result.get("text", "").strip()
+        return bool(text)
+    
+    def _process_transcription_result(
+        self,
+        result: Dict[str, Any],
+        capture_method: str,
+        additional_metadata: Optional[Dict[str, Any]] = None
+    ) -> Tuple[str, Dict[str, Any]]:
+        """Process and standardize transcription results."""
+        if not self._validate_transcription_result(result):
+            raise ValueError("No valid transcription content found")
+        
+        text = result["text"].strip()
+        
+        # Create standardized metadata
+        metadata = self._create_transcription_metadata(
+            result, 
+            capture_method,
+            **(additional_metadata or {})
+        )
+        
+        return text, metadata

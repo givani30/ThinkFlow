@@ -19,9 +19,6 @@ from typing import Optional, Callable
 import numpy as np
 from rich.console import Console
 from rich.live import Live
-from rich.panel import Panel
-from rich.text import Text
-from rich.align import Align
 
 try:
     import sounddevice as sd
@@ -33,6 +30,13 @@ except ImportError:
     sf = None
 
 from .common import VoiceCommon, CaptureResult, pyaudio, PYAUDIO_AVAILABLE
+from .ui_helpers import (
+    create_header_panel,
+    create_live_capture_panel,
+    show_transcription_result,
+    show_live_success_summary,
+    create_transcription_panel
+)
 
 logger = logging.getLogger(__name__)
 
@@ -76,14 +80,9 @@ class LiveVoiceCaptureProvider(VoiceCommon):
 
         console = Console()
         console.print()
-        header = Panel(
-            Align.center(
-                Text("🎤 Live Voice Capture", style="bold blue") + 
-                Text("\nAuto-stops after silence.", style="dim")
-            ),
-            title="[bold]ThinkFlow[/bold]",
-            border_style="blue",
-            padding=(1, 2)
+        header = create_header_panel(
+            "🎤 Live Voice Capture",
+            "Auto-stops after silence."
         )
         console.print(header)
 
@@ -103,26 +102,15 @@ class LiveVoiceCaptureProvider(VoiceCommon):
         status_message = "🔄 Initializing..."
         
         def get_display_panel(duration=0.0, has_speech=False):
-            if is_recording:
-                title_style = "bold red"
-                title_text = "🔴 Recording"
-                content = Text(f"💬 {live_sentence}", justify="left") if live_sentence else Text("...", style="dim", justify="center")
-                status_icon = "🎤" if has_speech else f"⏸️ {silent_chunks * 0.1:.1f}s"
-                subtitle_message = f"{status_icon} Duration: {duration:.1f}s / {max_duration:.0f}s"
-            else:
-                title_style = "bold blue"
-                title_text = "🔵 Standby"
-                content = Text(status_message, justify="center", style="cyan")
-                subtitle_message = f"Will stop after {silence_timeout:.1f}s of silence."
-
-            panel_content = Align.center(content, vertical="middle", height=3)
-            
-            return Panel(
-                panel_content,
-                title=f"[{title_style}]{title_text}[/]",
-                subtitle=f"[dim]{subtitle_message}[/dim]",
-                border_style="blue",
-                padding=(1, 2),
+            return create_live_capture_panel(
+                live_sentence=live_sentence,
+                duration=duration,
+                max_duration=max_duration,
+                silence_timeout=silence_timeout,
+                is_recording=is_recording,
+                has_speech=has_speech,
+                silent_chunks=silent_chunks,
+                status_message=status_message
             )
 
         with Live(get_display_panel(), console=console, refresh_per_second=10, auto_refresh=True, vertical_overflow="visible") as live_display:
@@ -269,7 +257,7 @@ class LiveVoiceCaptureProvider(VoiceCommon):
                 console.print(f"🔧 [dim]Starting background enhancement...[/dim]")
                 asyncio.create_task(self._background_enhance_transcription(full_audio, samplerate, immediate_text, final_language, len(all_frames) * 0.1))
 
-            panel = Panel(Text(final_text, style="bold white"), title="[bold blue]📝 Final Transcription[/bold blue]", border_style="blue", padding=(1, 2))
+            panel = create_transcription_panel(final_text, "📝 Final Transcription")
             console.print(panel)
             
             thought = self._create_thought(content=final_text, parent_id=parent_id, device=device)
@@ -281,37 +269,13 @@ class LiveVoiceCaptureProvider(VoiceCommon):
             
             metadata = self._create_transcription_metadata(immediate_metadata, "live_voice_sounddevice", total_recording_time=total_time, audio_frames_captured=len(all_frames), vad_method="volume_based_realtime", silence_timeout_used=silence_timeout, session_language_detected=detected_session_language, text_edited=False, speed_ratio=speed_ratio)
             
-            self._show_live_success_summary(console, metadata)
+            show_live_success_summary(console, metadata)
             
             return self._create_success_result(thought=thought, metadata=metadata)
             
         except Exception as e:
             return self._create_error_result(f"Final processing failed: {e}")
 
-    def _show_live_success_summary(self, console: Console, metadata: dict):
-        """Show beautiful success summary for live capture."""
-        summary_text = Text.assemble(
-            Text("✅ Thought Captured Successfully!", style="bold green"),
-            "\n",
-            Text("🌍 Language: ", style="bold"),
-            Text(f'{metadata.get("language", "n/a")} ({metadata.get("language_confidence", 0.0):.1%} confidence)', style="cyan"),
-            "\n",
-            Text("⚡ Speed: ", style="bold"),
-            Text(f'{metadata.get("speed_ratio", 0.0):.1f}x real-time', style="green"),
-            "\n",
-            Text("⏱️  Times: ", style="bold"),
-            Text(f'Total: {metadata.get("total_recording_time", 0.0):.1f}s, Transcription: {metadata.get("processing_time", 0.0):.1f}s', style="blue")
-        )
-        
-        summary_panel = Panel(
-            summary_text,
-            title="[bold green]✅ Success[/bold green]",
-            border_style="green",
-            padding=(1, 2)
-        )
-        
-        console.print()
-        console.print(summary_panel)
     
     def _capture_live_fallback(
         self,
@@ -327,103 +291,52 @@ class LiveVoiceCaptureProvider(VoiceCommon):
         console = Console()
         console.print("[yellow][FALLBACK] Using PyAudio-based live capture[/yellow]")
         
-        try:
-            audio = pyaudio.PyAudio()
-        except Exception as e:
-            return self._create_error_result(f"Audio initialization failed: {e}")
+        console.print("[blue][LIVE] Recording... Press ENTER to stop[/blue]")
         
-        # This is a simplified version that focuses on basic functionality
         try:
-            stream = audio.open(
-                format=self.FORMAT,
-                channels=self.CHANNELS,
-                rate=self.RATE,
-                input=True,
-                frames_per_buffer=self.CHUNK
-            )
+            # Use the consolidated recording method
+            temp_path = self._record_with_manual_stop(max_duration)
             
-            console.print("[blue][LIVE] Recording... Press ENTER to stop[/blue]")
-            frames = []
-            recording = True
-            
-            def stop_recording():
-                nonlocal recording
-                input()
-                recording = False
-                
-            stop_thread = threading.Thread(target=stop_recording)
-            stop_thread.daemon = True
-            stop_thread.start()
-            
-            while recording:
-                try:
-                    data = stream.read(self.CHUNK, exception_on_overflow=False)
-                    frames.append(data)
-                except Exception as e:
-                    console.print(f"[red][ERROR] Audio read failed: {e}[/red]")
-                    break
-            
-            stream.stop_stream()
-            stream.close()
-            audio.terminate()
-            
-            if not frames:
+            if not temp_path:
                 return self._create_error_result("No audio recorded")
             
-            # Save and transcribe
-            temp_file = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
-            temp_path = temp_file.name
-            temp_file.close()
-            
-            with wave.open(temp_path, 'wb') as wf:
-                wf.setnchannels(self.CHANNELS)
-                wf.setsampwidth(audio.get_sample_size(self.FORMAT))
-                wf.setframerate(self.RATE)
-                wf.writeframes(b''.join(frames))
-            
+            # Transcribe the recorded audio
             transcriber = self._get_transcriber()
             result = transcriber.transcribe_audio(temp_path, language)
             
-            Path(temp_path).unlink()  # Cleanup
+            # Clean up the temporary file
+            self._cleanup_audio_resources(None, None, [temp_path])
             
-            if not result["text"].strip():
-                return self._create_error_result("No speech detected")
+            # Process transcription result using consolidated method
+            try:
+                text, metadata = self._process_transcription_result(
+                    result,
+                    "live_voice_fallback",
+                    {"text_edited": False}
+                )
+            except ValueError as e:
+                return self._create_error_result(str(e))
             
             # Display final transcription with beautiful UI
             console = Console()
-            transcribed_text = Text(result["text"], style="bold white")
-            panel = Panel(
-                transcribed_text,
-                title="[bold blue]📝 Transcribed Text[/bold blue]",
-                title_align="left",
-                border_style="blue",
-                padding=(1, 2)
+            show_transcription_result(
+                console, 
+                text, 
+                auto_saved=True, 
+                title="📝 Live Transcription Complete"
             )
-            console.print()
-            console.print(panel)
             console.print("✅ [green]Live transcription complete![/green]")
             
             thought = self._create_thought(
-                content=result["text"],
+                content=text,
                 parent_id=parent_id,
                 device=device
-            )
-            
-            metadata = self._create_transcription_metadata(
-                result,
-                "live_voice_fallback",
-                text_edited=False  # No editing since confirmation is removed
             )
             
             return self._create_success_result(thought, metadata)
             
         except Exception as e:
             return self._create_error_result(f"Fallback capture failed: {e}")
-        finally:
-            try:
-                audio.terminate()
-            except:
-                pass
     
     def _get_cumulative_transcription_with_language(
         self,
