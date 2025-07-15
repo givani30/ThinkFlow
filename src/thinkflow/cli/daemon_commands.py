@@ -19,11 +19,13 @@ from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
 
+from ..config import get_config
+
 console = Console()
 app = typer.Typer()
 
-# PID file location
-PID_FILE = Path.cwd() / "thinkflow.daemon.pid"
+# PID file location - use same directory as database
+PID_FILE = Path(typer.get_app_dir("thinkflow")) / "thinkflow.daemon.pid"
 
 
 def get_pid_file_pid() -> Optional[int]:

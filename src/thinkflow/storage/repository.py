@@ -138,6 +138,13 @@ class ThoughtRepository:
             return True
         return False
     
+    def delete_multiple_thoughts(self, session: Session, thought_ids: list[str]) -> dict[str, bool]:
+        """Delete multiple thoughts by ID. Returns dict mapping thought_id to success status."""
+        results = {}
+        for thought_id in thought_ids:
+            results[thought_id] = self.delete_thought(session, thought_id)
+        return results
+    
     # AI Interaction methods
     def add_ai_interaction(self, session: Session, thought_id: str, prompt_template: str, 
                           response_text: str, llm_model: str, user_query: str | None = None, 

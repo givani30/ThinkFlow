@@ -58,6 +58,48 @@ def _select_thought_with_fzf() -> str:
         raise typer.Abort()
 
 
+def _select_multiple_thoughts_with_fzf() -> list[str]:
+    """Helper function to select multiple thoughts using fzf multi-select"""
+    try:
+        with get_db_session() as session:
+            thoughts = thought_repo.get_all_thoughts(session)
+            
+            if not thoughts:
+                console.print("[yellow]No thoughts found[/yellow]")
+                raise typer.Abort()
+            
+            # Prepare fzf input with ID prefix for parsing
+            fzf_input = []
+            for thought in thoughts:
+                timestamp = thought.timestamp.strftime("%Y-%m-%d %H:%M")
+                content_preview = thought.content[:80] + "..." if len(thought.content) > 80 else thought.content
+                fzf_input.append(f"{thought.id}|[{timestamp}] [{thought.source}] {content_preview}")
+            
+            # Run fzf with multi-select enabled
+            result = subprocess.run(
+                ['fzf', '-m', '--height=40%', '--reverse', '--header=Select thoughts to delete (TAB to select multiple, ENTER to confirm)'],
+                input='\n'.join(fzf_input),
+                text=True,
+                capture_output=True
+            )
+            
+            if result.returncode != 0:
+                console.print("[yellow]Selection cancelled[/yellow]")
+                raise typer.Abort()
+                
+            # Extract thought IDs from selected lines
+            selected_lines = result.stdout.strip().split('\n')
+            thought_ids = [line.split('|')[0] for line in selected_lines if line.strip()]
+            return thought_ids
+        
+    except FileNotFoundError:
+        console.print("❌ Error: 'fzf' command not found. Please install fzf.")
+        raise typer.Abort()
+    except Exception as e:
+        console.print(f"❌ Error: Failed to select thoughts. {e}")
+        raise typer.Abort()
+
+
 def edit_command():
     """
     Edit a thought using fzf selection and external editor
@@ -118,48 +160,65 @@ def edit_command():
 
 def delete_command():
     """
-    Delete a thought using fzf selection with confirmation
+    Delete thoughts using fzf selection with confirmation (supports multi-select)
     """
     try:
-        # Select thought with fzf
-        thought_id = _select_thought_with_fzf()
+        # Select thoughts with fzf (multi-select)
+        thought_ids = _select_multiple_thoughts_with_fzf()
+        
+        if not thought_ids:
+            console.print("[yellow]No thoughts selected[/yellow]")
+            return
         
         # Get thought data while session is active
+        thoughts_data = []
         with get_db_session() as session:
-            thought = thought_repo.get_thought_by_id(session, thought_id)
-            
-            if not thought:
-                console.print(f"❌ Error: Thought with ID {thought_id} not found")
-                raise typer.Abort()
-            
-            # Extract data while session is active
-            thought_content = thought.content
-            thought_timestamp = thought.timestamp.strftime('%Y-%m-%d %H:%M')
-            thought_source = thought.source
+            for thought_id in thought_ids:
+                thought = thought_repo.get_thought_by_id(session, thought_id)
+                if thought:
+                    thoughts_data.append({
+                        'id': thought_id,
+                        'content': thought.content,
+                        'timestamp': thought.timestamp.strftime('%Y-%m-%d %H:%M'),
+                        'source': thought.source
+                    })
+                else:
+                    console.print(f"❌ Warning: Thought with ID {thought_id} not found")
         
-        # Show full thought content for confirmation
-        console.print("\n[bold red]You are about to delete this thought:[/bold red]")
-        console.print(Panel(
-            thought_content,
-            title=f"Thought from {thought_timestamp} ({thought_source})",
-            border_style="red"
-        ))
+        if not thoughts_data:
+            console.print("[yellow]No valid thoughts found to delete[/yellow]")
+            return
+        
+        # Show thoughts to be deleted
+        console.print(f"\n[bold red]You are about to delete {len(thoughts_data)} thought(s):[/bold red]")
+        for i, thought_data in enumerate(thoughts_data, 1):
+            console.print(f"\n[bold]{i}. Thought from {thought_data['timestamp']} ({thought_data['source']}):[/bold]")
+            console.print(Panel(
+                thought_data['content'],
+                border_style="red"
+            ))
         
         # Confirm deletion
-        confirm = typer.confirm("Are you sure you want to delete this thought?", default=False)
+        confirm_msg = f"Are you sure you want to delete these {len(thoughts_data)} thought(s)?"
+        confirm = typer.confirm(confirm_msg, default=False)
         if not confirm:
             console.print("[yellow]Deletion cancelled[/yellow]")
             return
         
         # Delete from database
         with get_db_session() as session:
-            success = thought_repo.delete_thought(session, thought_id)
+            deletion_results = thought_repo.delete_multiple_thoughts(session, [t['id'] for t in thoughts_data])
             
-        if success:
-            console.print("✅ Thought deleted successfully")
-        else:
-            console.print("❌ Error: Failed to delete thought")
+        # Report results
+        successful_deletions = [tid for tid, success in deletion_results.items() if success]
+        failed_deletions = [tid for tid, success in deletion_results.items() if not success]
+        
+        if successful_deletions:
+            console.print(f"✅ Successfully deleted {len(successful_deletions)} thought(s)")
+        
+        if failed_deletions:
+            console.print(f"❌ Failed to delete {len(failed_deletions)} thought(s): {', '.join(failed_deletions)}")
             
     except Exception as e:
-        console.print(f"❌ Error: Failed to delete thought. {e}")
+        console.print(f"❌ Error: Failed to delete thoughts. {e}")
         raise typer.Abort()
