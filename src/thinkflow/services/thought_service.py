@@ -8,9 +8,11 @@ from typing import List, Optional, Callable, Dict, Any
 from sqlmodel import Session
 
 from ..storage.repository import ThoughtRepository
-from ..storage.models import Thought
+from ..storage.models import Thought, AIInteraction
 from .models import (
-    DashboardData, 
+    DashboardData,
+    ThoughtData, 
+    AIInteractionData,
     ThoughtWithInteractions,
     SearchResult,
     SearchRequest,
@@ -28,6 +30,46 @@ class ThoughtService:
         self.session_factory = session_factory
         self.repository = ThoughtRepository()
     
+    def _convert_thought(self, thought: Thought) -> ThoughtData:
+        """Convert storage model to service model."""
+        return ThoughtData(
+            id=thought.id,
+            content=thought.content,
+            timestamp=thought.timestamp,
+            source=thought.source,
+            parent_id=thought.parent_id,
+            device=thought.device,
+            language=thought.language,
+            confidence=thought.confidence,
+            processing_time=thought.processing_time,
+            word_count=thought.word_count,
+            tags=thought.tags,
+            thought_metadata=thought.thought_metadata,
+            updated_at=thought.updated_at
+        )
+    
+    def _convert_interaction(self, interaction: AIInteraction) -> AIInteractionData:
+        """Convert storage model to service model."""
+        return AIInteractionData(
+            id=interaction.id,
+            thought_id=interaction.thought_id,
+            prompt_template=interaction.prompt_template,
+            user_query=interaction.user_query,
+            response_text=interaction.response_text,
+            llm_model=interaction.llm_model,
+            llm_metadata=interaction.llm_metadata,
+            timestamp=interaction.timestamp
+        )
+    
+    def _convert_repository_result(self, result: dict) -> ThoughtWithInteractions:
+        """Convert repository result to service model."""
+        thought_data = self._convert_thought(result['thought'])
+        interactions_data = [
+            self._convert_interaction(interaction) 
+            for interaction in result['interactions']
+        ]
+        return ThoughtWithInteractions(thought=thought_data, interactions=interactions_data)
+    
     def get_dashboard_data(self, limit: int = 100) -> DashboardData:
         """Get thoughts grouped by time periods for dashboard display."""
         with self.session_factory() as session:
@@ -38,7 +80,7 @@ class ThoughtService:
             
             # Convert to service models
             thought_data = [
-                ThoughtWithInteractions.from_repository_result(result)
+                self._convert_repository_result(result)
                 for result in thoughts_with_interactions
             ]
             
@@ -89,7 +131,7 @@ class ThoughtService:
             
             # Convert to service models
             thought_data = [
-                ThoughtWithInteractions.from_repository_result(result)
+                self._convert_repository_result(result)
                 for result in results[:request.limit]
             ]
             
@@ -116,7 +158,7 @@ class ThoughtService:
                 'thought': thought,
                 'interactions': list(interactions)
             }
-            return ThoughtWithInteractions.from_repository_result(result)
+            return self._convert_repository_result(result)
     
     def update_thought(self, thought_id: str, request: ThoughtUpdateRequest) -> bool:
         """Update thought content and optionally tags."""
@@ -171,7 +213,7 @@ class ThoughtService:
                 'thought': thought,
                 'interactions': []
             }
-            return ThoughtWithInteractions.from_repository_result(result)
+            return self._convert_repository_result(result)
     
     def get_dashboard_stats(self) -> DashboardStats:
         """Get dashboard statistics."""
@@ -217,7 +259,7 @@ class ThoughtService:
         with self.session_factory() as session:
             results = self.repository.get_thoughts_with_interactions(session, limit=limit)
             return [
-                ThoughtWithInteractions.from_repository_result(result)
+                self._convert_repository_result(result)
                 for result in results
             ]
     

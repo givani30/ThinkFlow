@@ -17,7 +17,12 @@ from .data_commands import edit_command, delete_command
 from .config_commands import config_app
 from .daemon_commands import daemon_command, app as daemon_app
 from .export_commands import export_app
-from ..cui import dashboard_command
+from ..dashboard import SplitPanelDashboard
+
+def dashboard_command():
+    """Launch the split-panel dashboard."""
+    app = SplitPanelDashboard()
+    app.run()
 
 console = Console()
 app = typer.Typer()
