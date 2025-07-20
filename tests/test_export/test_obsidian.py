@@ -53,7 +53,7 @@ class TestObsidianExporter:
         assert "thought_count: 1" in result
         
         # Should contain title
-        assert "# ThinkFlow Daily Thoughts - 2024-01-17" in result
+        assert "# 🧠 ThinkFlow Daily Capture - 2024-01-17" in result
         
         # Should contain summary
         assert "## Summary" in result
@@ -97,7 +97,7 @@ class TestObsidianExporter:
         assert "thought_count: 3" in result
         
         # Check title
-        assert "# ThinkFlow Daily Thoughts - 2024-01-15" in result
+        assert "# 🧠 ThinkFlow Daily Capture - 2024-01-15" in result
         
         # Check summary section
         assert "## Summary" in result
@@ -118,8 +118,8 @@ class TestObsidianExporter:
         
         result = self.exporter._format_thought_for_daily(thought)
         
-        # Should contain time as header
-        assert "### 12:00:00" in result
+        # Should contain time as header (with emoji)
+        assert "### ☀️ 12:00:00" in result
         
         # Should contain content
         assert thought.content in result
@@ -164,7 +164,7 @@ class TestObsidianExporter:
         assert "thought_count: 5" in result
         
         # Check title
-        assert "# Weekly Review" in result
+        assert "# 📈 Weekly ThinkFlow Review" in result
         
         # Check statistics section
         assert "## Summary Statistics" in result
@@ -214,7 +214,7 @@ class TestObsidianExporter:
         assert "source: text" in result
         
         # Should contain title and content
-        assert "# First thought of the day" in result
+        assert "# 💭 First thought of the day" in result
         assert "First thought of the day" in result
         
         # Should contain metadata section
@@ -266,8 +266,8 @@ class TestObsidianExporter:
         assert "processing_time: 1.5" in result
         assert "word_count: 25" in result
         
-        # Check title (should be truncated version of content)
-        assert "# Second thought, much longer content that goes o..." in result
+        # Check title (should be truncated version of content with voice emoji)
+        assert "# 🎤 Second thought, much longer content that goes o..." in result
         
         # Check content
         assert thought.content in result

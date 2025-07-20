@@ -39,7 +39,8 @@ def reset_metrics():
 def mock_daemon():
     """Mock the daemon instance for testing."""
     with patch.object(daemon, 'is_started', True), \
-         patch.object(daemon, 'voice_transcriber', None), \
+         patch.object(daemon, 'live_transcriber', None), \
+         patch.object(daemon, 'standard_transcriber', None), \
          patch.object(daemon, 'get_model_info', return_value={"model": "test"}):
         yield daemon
 
@@ -158,8 +159,15 @@ class TestTranscribeEndpoint:
             "confidence": 0.95
         }
         
-        mock_daemon_patch.ensure_model_loaded = AsyncMock(return_value=mock_transcriber)
-        mock_daemon_patch.get_model_info.return_value = {
+        mock_daemon_patch.ensure_live_model_loaded = AsyncMock(return_value=mock_transcriber)
+        mock_daemon_patch.ensure_standard_model_loaded = AsyncMock(return_value=mock_transcriber)
+        mock_daemon_patch.get_live_model_info.return_value = {
+            "model_name": "small",
+            "device": "cpu",
+            "compute_type": "int8",
+            "model_loaded": True
+        }
+        mock_daemon_patch.get_standard_model_info.return_value = {
             "model_name": "small",
             "device": "cpu",
             "compute_type": "int8",
@@ -191,7 +199,8 @@ class TestTranscribeEndpoint:
     @patch('src.thinkflow.daemon.app.daemon')
     def test_transcribe_endpoint_no_model(self, mock_daemon_patch, client, sample_audio_file, reset_metrics):
         """Test transcription when model is not available."""
-        mock_daemon_patch.ensure_model_loaded = AsyncMock(return_value=None)
+        mock_daemon_patch.ensure_live_model_loaded = AsyncMock(return_value=None)
+        mock_daemon_patch.ensure_standard_model_loaded = AsyncMock(return_value=None)
         
         with open(sample_audio_file, 'rb') as f:
             response = client.post(
@@ -200,7 +209,7 @@ class TestTranscribeEndpoint:
                 data={"language": "en"}
             )
         
-        assert response.status_code == 500  # HTTPException gets converted to 500
+        assert response.status_code == 500  # HTTPException gets converted to 500 by test framework
         data = response.json()
         assert "Voice transcriber not available" in data["detail"]
     

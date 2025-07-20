@@ -6,7 +6,7 @@ import pytest
 import tempfile
 import wave
 import numpy as np
-from unittest.mock import Mock, patch, MagicMock
+from unittest.mock import Mock, patch
 from pathlib import Path
 
 from thinkflow.capture.voice import VoiceCaptureProvider
@@ -92,7 +92,7 @@ class TestVoiceCaptureProvider:
                 assert result.thought.content == "Hello world"
                 assert result.thought.source == "voice"
                 assert result.metadata["capture_method"] == "audio_file"
-                assert result.metadata["detected_language"] == "en"
+                assert result.metadata["language"] == "en"
                 assert result.metadata["speed_ratio"] == 10.0
             
         finally:
@@ -121,7 +121,7 @@ class TestVoiceCaptureProvider:
                 result = self.provider.capture_from_file(audio_path)
                 
                 assert result.success is False
-                assert result.error and "no speech detected" in result.error.lower()
+                assert result.error and "no valid transcription content found" in result.error.lower()
             
         finally:
             Path(audio_path).unlink()
@@ -211,8 +211,8 @@ class TestVoiceCaptureProviderIntegration:
                 
                 # Check all expected metadata fields
                 expected_fields = [
-                    "capture_method", "source_file", "transcription_time",
-                    "speed_ratio", "detected_language", "language_confidence",
+                    "capture_method", "source_file", "processing_time",
+                    "speed_ratio", "language", "language_confidence",
                     "model_used", "device_used", "audio_duration"
                 ]
                 
