@@ -39,6 +39,7 @@ taskmaster/
 .jj
 whisper_playground/test_models/
 
+
 #audio files
 *.wav
 *.mp4
@@ -55,3 +56,5 @@ whisper_playground/test_models/
 *.amr
 *.3gp
 thinkflow.db
+
+Archive/
