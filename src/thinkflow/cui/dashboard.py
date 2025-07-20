@@ -51,12 +51,14 @@ class DashboardApp:
         
     def _setup_layout(self):
         """Setup the Rich layout structure."""
+        # Create the main column layout first
         self.layout.split_column(
-            Layout(name="header", size=2),
+            Layout(name="header", size=3),
             Layout(name="main"),
-            Layout(name="footer", size=2)
+            Layout(name="footer", size=3)
         )
         
+        # Then split the main area into sidebar and content
         self.layout["main"].split_row(
             Layout(name="sidebar", ratio=1),
             Layout(name="content", ratio=3)
@@ -65,9 +67,13 @@ class DashboardApp:
     def run(self):
         """Run the interactive dashboard."""
         try:
-            # Initialize data first
+            # Clear screen first
+            self.console.clear()
+            
+            # Initialize data and display
             self._refresh_data()
-            self._redraw()
+            self._update_display()
+            self.console.print(self.layout)
             
             # Simple approach: use getch-like functionality
             while True:
@@ -116,9 +122,12 @@ class DashboardApp:
             return response[0] if response else ''
     
     def _redraw(self):
-        """Redraw the dashboard."""
-        self.console.clear()
+        """Redraw the dashboard with minimal flicker."""
+        # Update layout components
         self._update_display()
+        
+        # Clear and redraw (Rich handles this efficiently)
+        self.console.clear()
         self.console.print(self.layout)
     
     def _handle_key(self, key: str) -> bool:
