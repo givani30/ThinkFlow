@@ -17,6 +17,7 @@ from .data_commands import edit_command, delete_command
 from .config_commands import config_app
 from .daemon_commands import daemon_command, app as daemon_app
 from .export_commands import export_app
+from ..cui import dashboard_command
 
 console = Console()
 app = typer.Typer()
@@ -115,6 +116,12 @@ def list():
 def search(query: str):
     """Search thoughts by content and display in fzf-compatible format"""
     search_command(query)
+
+
+@app.command()
+def dash():
+    """Launch interactive Rich-based dashboard"""
+    dashboard_command()
 
 
 # Data management commands
