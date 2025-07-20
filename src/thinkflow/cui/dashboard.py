@@ -70,6 +70,9 @@ class DashboardApp:
             # Clear screen first
             self.console.clear()
             
+            # Add some top padding so header isn't cut off
+            self.console.print("")
+            
             # Initialize data and display
             self._refresh_data()
             self._update_display()
@@ -128,51 +131,73 @@ class DashboardApp:
         
         # Clear and redraw (Rich handles this efficiently)
         self.console.clear()
+        self.console.print("")  # Top padding
         self.console.print(self.layout)
     
     def _handle_key(self, key: str) -> bool:
         """Handle keyboard input. Returns False to quit."""
+        needs_redraw = False
+        
         if key.lower() == 'q':
             return False
         elif key.lower() == 'h':
             self._show_help()
             return True
         elif key.lower() == 'r':
+            self._show_loading("Refreshing...")
             self._refresh_data()
-            self._redraw()
+            needs_redraw = True
         elif key.lower() == '/':
             self._start_search()
         elif key in ['j'] or key == '\x1b[B':  # Down arrow or j
-            self._move_selection(1)
-            self._redraw()
+            if self._move_selection(1):
+                needs_redraw = True
         elif key in ['k'] or key == '\x1b[A':  # Up arrow or k
-            self._move_selection(-1)
-            self._redraw()
+            if self._move_selection(-1):
+                needs_redraw = True
+        elif key.lower() == 'g':  # Go to top
+            if self._move_to_first():
+                needs_redraw = True
+        elif key.lower() == 'G':  # Go to bottom (Shift+G)
+            if self._move_to_last():
+                needs_redraw = True
+        elif key == '0':  # Go to first (alternative)
+            if self._move_to_first():
+                needs_redraw = True
+        elif key == '$':  # Go to last (alternative)
+            if self._move_to_last():
+                needs_redraw = True
         elif key in ['l', '\n', '\r'] or key == '\x1b[C':  # Right arrow, l, or Enter
             self._open_selected_thought()
             if self.current_view == "detail":
-                self._redraw()
+                needs_redraw = True
         elif key in ['1', '2', '3', '4']:
+            old_section = self.selected_section
             self._switch_section(key)
-            self._redraw()
+            if self.selected_section != old_section:
+                needs_redraw = True
         elif key == '\x1b':  # ESC key alone
             self._escape_pressed()
-            self._redraw()
+            needs_redraw = True
         elif key.lower() == 'd':
             self._delete_selected_thought()
         elif self.current_view == "search":
             if key in ['\n', '\r']:  # Enter in search
                 self._open_selected_search_result()
                 if self.current_view == "detail":
-                    self._redraw()
+                    needs_redraw = True
         elif self.current_view == "detail":
             if key in ['h'] or key == '\x1b[D':  # Left arrow or h
                 self._back_to_dashboard()
-                self._redraw()
+                needs_redraw = True
             elif key.lower() == 'e':
                 self._edit_current_thought()
             elif key.lower() == 'd':
                 self._delete_current_thought()
+        
+        # Only redraw if something actually changed
+        if needs_redraw:
+            self._redraw()
         
         return True
     
@@ -200,16 +225,22 @@ class DashboardApp:
         if health['container_service']['healthy']:
             service_status += "🟢"
         
-        header_text = Text("ThinkFlow Dashboard", style="bold blue")
+        # Create a more visually appealing header
+        header_text = Text()
+        header_text.append("📝 ", style="bold")
+        header_text.append("ThinkFlow Dashboard", style="bold bright_white")
         header_text.append(f" {service_status}", style="dim")
         
         if self.dashboard_data:
-            header_text.append(f" | Total: {self.dashboard_data.total_count}", style="dim")
+            header_text.append(" • ", style="dim")
+            header_text.append(f"Total: ", style="dim") 
+            header_text.append(f"{self.dashboard_data.total_count}", style="bold cyan")
+            header_text.append(" thoughts", style="dim")
         
         return Panel(
             Align.center(header_text),
-            style="blue",
-            box=box.SIMPLE,
+            style="bright_blue",
+            box=box.DOUBLE,
             padding=(0, 1)
         )
     
@@ -230,11 +261,25 @@ class DashboardApp:
         ]
         
         for i, (key, label, count) in enumerate(sections, 1):
-            style = "bold cyan" if self.selected_section == key else "white"
-            marker = "→ " if self.selected_section == key else "  "
-            table.add_row(f"{marker}{i}. {label}", str(count), style=style)
+            if self.selected_section == key:
+                style = "bold bright_cyan"
+                marker = "▶ "
+                count_style = "bold bright_white"
+            else:
+                style = "dim white"
+                marker = "  "
+                count_style = "cyan"
+            
+            # Add keyboard shortcut highlighting
+            key_text = f"{i}"
+            label_text = f". {label}"
+            table.add_row(
+                f"{marker}[bold bright_white]{key_text}[/bold bright_white]{label_text}", 
+                f"[{count_style}]{count}[/{count_style}]", 
+                style=style
+            )
         
-        return Panel(table, title="Sections", style="blue")
+        return Panel(table, title="📂 Sections", style="bright_blue", box=box.ROUNDED)
     
     def _render_content(self) -> Panel:
         """Render the main content area."""
@@ -270,26 +315,54 @@ class DashboardApp:
         for i, thought_data in enumerate(section_data):
             thought = thought_data.thought
             is_selected = i == self.selected_index
-            marker = "→" if is_selected else ""
-            style = "bold cyan" if is_selected else "white"
+            
+            if is_selected:
+                marker = "▶"
+                style = "bold cyan"
+                time_style = "bold bright_cyan"
+                source_style = "bold bright_yellow"  
+                content_style = "bold bright_white"
+                ai_style = "bold bright_green"
+            else:
+                marker = " "
+                style = "white"
+                time_style = "dim cyan"
+                source_style = "dim yellow"
+                content_style = "white"
+                ai_style = "dim green"
             
             # Format timestamp
             time_str = thought.timestamp.strftime("%H:%M")
             
-            # Truncate content
-            content = thought.content[:60] + "..." if len(thought.content) > 60 else thought.content
+            # Truncate content with better formatting
+            max_content = 50 if len(section_data) > 5 else 60
+            if len(thought.content) > max_content:
+                content = thought.content[:max_content] + "…"
+            else:
+                content = thought.content
             
-            # AI interactions indicator
+            # AI interactions indicator with better styling
             ai_count = len(thought_data.interactions)
-            ai_indicator = f"({ai_count})" if ai_count > 0 else ""
+            ai_indicator = f"🤖{ai_count}" if ai_count > 0 else ""
             
             table.add_row(
-                marker, time_str, thought.source, content, ai_indicator,
-                style=style
+                f"[{style}]{marker}[/{style}]",
+                f"[{time_style}]{time_str}[/{time_style}]", 
+                f"[{source_style}]{thought.source}[/{source_style}]", 
+                f"[{content_style}]{content}[/{content_style}]", 
+                f"[{ai_style}]{ai_indicator}[/{ai_style}]"
             )
         
-        title = f"{self.selected_section.replace('_', ' ').title()} ({len(section_data)})"
-        return Panel(table, title=title, style="blue")
+        # Add appropriate emoji for each section
+        section_icons = {
+            "today": "🕐",
+            "yesterday": "📅", 
+            "this_week": "📆",
+            "older": "📜"
+        }
+        icon = section_icons.get(self.selected_section, "💭")
+        title = f"{icon} {self.selected_section.replace('_', ' ').title()} ({len(section_data)})"
+        return Panel(table, title=title, style="bright_blue", box=box.ROUNDED)
     
     def _render_search_content(self) -> Panel:
         """Render search results."""
@@ -360,32 +433,80 @@ class DashboardApp:
     def _render_footer(self) -> Panel:
         """Render the footer with help."""
         if self.current_view == "dashboard":
-            help_text = "Commands: j/k (navigate) | 1-4 (sections) | enter (detail) | /query (search) | r (refresh) | q (quit)"
+            footer_text = Text()
+            footer_text.append("⌨️  ", style="bold")
+            footer_text.append("[j/k/↕]", style="bold cyan")
+            footer_text.append(" navigate  ", style="dim")
+            footer_text.append("[g/G]", style="bold cyan")
+            footer_text.append(" first/last  ", style="dim")
+            footer_text.append("[1-4]", style="bold cyan") 
+            footer_text.append(" sections  ", style="dim")
+            footer_text.append("[enter]", style="bold cyan")
+            footer_text.append(" detail  ", style="dim")
+            footer_text.append("[/]", style="bold cyan")
+            footer_text.append(" search  ", style="dim")
+            footer_text.append("[r]", style="bold cyan")
+            footer_text.append(" refresh  ", style="dim")
+            footer_text.append("[q]", style="bold red")
+            footer_text.append(" quit", style="dim")
         elif self.current_view == "search":
-            help_text = "Commands: j/k (navigate) | enter (detail) | back (return) | q (quit)"
+            footer_text = Text("🔍 Search Mode: [j/k] navigate • [g/G] first/last • [enter] detail • [esc] back • [q] quit", style="dim")
         elif self.current_view == "detail":
-            help_text = "Commands: back (return) | e (edit) | d (delete) | q (quit)"
+            footer_text = Text("👁️  Detail View: [h/esc] back • [e] edit • [d] delete • [q] quit", style="dim")
         else:
-            help_text = "Commands: q (quit)"
+            footer_text = Text("[q] quit", style="dim")
         
         return Panel(
-            Text(help_text, style="dim"),
+            Align.center(footer_text),
             style="dim",
             box=box.SIMPLE,
             padding=(0, 1)
         )
     
+    def _show_loading(self, message: str):
+        """Show a brief loading message."""
+        # Quick visual feedback for operations
+        pass  # For now, just continue - could add loading indicator later
+    
     # Navigation methods
-    def _move_selection(self, delta: int):
-        """Move selection within current section."""
+    def _move_selection(self, delta: int) -> bool:
+        """Move selection within current section. Returns True if selection changed."""
         if not self.dashboard_data:
-            return
+            return False
         
         section_data = getattr(self.dashboard_data, self.selected_section, [])
         if not section_data:
-            return
+            return False
         
+        old_index = self.selected_index
         self.selected_index = max(0, min(len(section_data) - 1, self.selected_index + delta))
+        return self.selected_index != old_index
+    
+    def _move_to_first(self) -> bool:
+        """Move selection to first item. Returns True if selection changed."""
+        if not self.dashboard_data:
+            return False
+        
+        section_data = getattr(self.dashboard_data, self.selected_section, [])
+        if not section_data:
+            return False
+        
+        old_index = self.selected_index
+        self.selected_index = 0
+        return self.selected_index != old_index
+    
+    def _move_to_last(self) -> bool:
+        """Move selection to last item. Returns True if selection changed."""
+        if not self.dashboard_data:
+            return False
+        
+        section_data = getattr(self.dashboard_data, self.selected_section, [])
+        if not section_data:
+            return False
+        
+        old_index = self.selected_index
+        self.selected_index = len(section_data) - 1
+        return self.selected_index != old_index
     
     def _move_search_selection(self, delta: int):
         """Move selection in search results."""
@@ -400,8 +521,17 @@ class DashboardApp:
         section_index = int(key) - 1
         
         if 0 <= section_index < len(sections):
+            old_section = self.selected_section
             self.selected_section = sections[section_index]
+            
+            # Reset selection to 0 when switching sections
             self.selected_index = 0
+            
+            # If switching to an empty section, keep selection valid
+            if self.dashboard_data:
+                section_data = getattr(self.dashboard_data, self.selected_section, [])
+                if not section_data:
+                    self.selected_index = 0
     
     def _open_selected_thought(self):
         """Open the currently selected thought in detail view."""
