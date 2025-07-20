@@ -11,6 +11,7 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from thinkflow.cli import app
+from thinkflow.storage.repository import ThoughtRepository
 
 
 class TestCLIIntegration:
@@ -322,3 +323,225 @@ class TestCLIFullWorkflow:
                 source="text", 
                 device="desktop"
             )
+
+@pytest.mark.integration
+class TestCLIDataWorkflow:
+    """Test cases for the new data management CLI commands"""
+    
+    def setup_method(self):
+        """Set up test fixtures with repository"""
+        self.repo = ThoughtRepository()
+        self.runner = CliRunner()
+        
+    def teardown_method(self):
+        """Clean up test database"""
+        pass
+    
+    @patch('thinkflow.cli.get_db_session')
+    def test_list_command_with_thoughts(self, mock_get_session):
+        """Test list command with existing thoughts"""
+        # Mock the database session
+        mock_session = MagicMock()
+        mock_get_session.return_value.__enter__.return_value = mock_session
+        
+        # Mock repository call
+        mock_thoughts = [
+            MagicMock(
+                timestamp=MagicMock(strftime=MagicMock(return_value="2024-01-01 10:30")),
+                source="text",
+                content="Short thought"
+            ),
+            MagicMock(
+                timestamp=MagicMock(strftime=MagicMock(return_value="2024-01-01 11:00")),
+                source="voice", 
+                content="This is a very long thought that should be truncated because it exceeds the eighty character limit"
+            )
+        ]
+        
+        with patch.object(self.repo, 'get_all_thoughts', return_value=mock_thoughts):
+            with patch('thinkflow.cli.thought_repo', self.repo):
+                result = self.runner.invoke(app, ["list"])
+        
+        assert result.exit_code == 0
+        assert "[2024-01-01 10:30] [text] Short thought" in result.stdout
+        assert "[2024-01-01 11:00] [voice] This is a very long thought that should be truncated because it exceeds" in result.stdout
+    
+    @patch('thinkflow.cli.get_db_session')
+    def test_list_command_empty_database(self, mock_get_session):
+        """Test list command with empty database"""
+        mock_session = MagicMock()
+        mock_get_session.return_value.__enter__.return_value = mock_session
+        
+        with patch.object(self.repo, 'get_all_thoughts', return_value=[]):
+            with patch('thinkflow.cli.thought_repo', self.repo):
+                result = self.runner.invoke(app, ["list"])
+        
+        assert result.exit_code == 0
+        assert "No thoughts found" in result.stdout
+    
+    @patch('thinkflow.cli.get_db_session')
+    def test_search_command_with_results(self, mock_get_session):
+        """Test search command with matching results"""
+        mock_session = MagicMock()
+        mock_get_session.return_value.__enter__.return_value = mock_session
+        
+        mock_thoughts = [
+            MagicMock(
+                timestamp=MagicMock(strftime=MagicMock(return_value="2024-01-01 10:30")),
+                source="text",
+                content="Python programming guide"
+            )
+        ]
+        
+        with patch.object(self.repo, 'search_thoughts', return_value=mock_thoughts):
+            with patch('thinkflow.cli.thought_repo', self.repo):
+                result = self.runner.invoke(app, ["search", "Python"])
+        
+        assert result.exit_code == 0
+        assert "[2024-01-01 10:30] [text] Python programming guide" in result.stdout
+    
+    @patch('thinkflow.cli.get_db_session')
+    def test_search_command_no_results(self, mock_get_session):
+        """Test search command with no matching results"""
+        mock_session = MagicMock()
+        mock_get_session.return_value.__enter__.return_value = mock_session
+        
+        with patch.object(self.repo, 'search_thoughts', return_value=[]):
+            with patch('thinkflow.cli.thought_repo', self.repo):
+                result = self.runner.invoke(app, ["search", "nonexistent"])
+        
+        assert result.exit_code == 0
+        assert "No thoughts found matching 'nonexistent'" in result.stdout
+    
+    @patch('subprocess.run')
+    @patch('thinkflow.cli.get_db_session')
+    def test_fzf_selection_helper(self, mock_get_session, mock_subprocess):
+        """Test the _select_thought_with_fzf helper function"""
+        mock_session = MagicMock()
+        mock_get_session.return_value.__enter__.return_value = mock_session
+        
+        # Mock thoughts data
+        mock_thoughts = [
+            MagicMock(
+                id="test-id-123",
+                timestamp=MagicMock(strftime=MagicMock(return_value="2024-01-01 10:30")),
+                source="text",
+                content="Test thought"
+            )
+        ]
+        
+        # Mock subprocess to simulate fzf selection
+        mock_subprocess.return_value = MagicMock(
+            returncode=0,
+            stdout="test-id-123|[2024-01-01 10:30] [text] Test thought\n"
+        )
+        
+        with patch.object(self.repo, 'get_all_thoughts', return_value=mock_thoughts):
+            with patch('thinkflow.cli.thought_repo', self.repo):
+                from thinkflow.cli import _select_thought_with_fzf
+                thought_id = _select_thought_with_fzf()
+        
+        assert thought_id == "test-id-123"
+        mock_subprocess.assert_called_once()
+    
+    @patch('subprocess.run')
+    @patch('thinkflow.cli.get_db_session')
+    def test_fzf_selection_cancelled(self, mock_get_session, mock_subprocess):
+        """Test fzf selection when user cancels"""
+        mock_session = MagicMock()
+        mock_get_session.return_value.__enter__.return_value = mock_session
+        
+        mock_thoughts = [MagicMock(id="test-id", timestamp=MagicMock(), source="text", content="Test")]
+        
+        # Mock subprocess to simulate cancelled selection
+        mock_subprocess.return_value = MagicMock(returncode=1)
+        
+        with patch.object(self.repo, 'get_all_thoughts', return_value=mock_thoughts):
+            with patch('thinkflow.cli.thought_repo', self.repo):
+                from thinkflow.cli import _select_thought_with_fzf
+                with pytest.raises((SystemExit, Exception)):  # Handle both typer.Abort and click.Abort
+                    _select_thought_with_fzf()
+    
+    @patch('subprocess.run')
+    @patch('os.getenv')
+    @patch('tempfile.NamedTemporaryFile')
+    @patch('builtins.open')
+    @patch('os.unlink')
+    @patch('thinkflow.cli._select_thought_with_fzf')
+    @patch('thinkflow.cli.get_db_session')
+    def test_edit_command_success(self, mock_get_session, mock_select, mock_unlink, 
+                                 mock_open, mock_tempfile, mock_getenv, mock_subprocess):
+        """Test successful edit command"""
+        # Setup mocks
+        mock_session = MagicMock()
+        mock_get_session.return_value.__enter__.return_value = mock_session
+        mock_select.return_value = "test-id-123"
+        mock_getenv.return_value = "nano"
+        
+        # Mock temporary file
+        mock_temp = MagicMock()
+        mock_temp.name = "/tmp/test.txt"
+        mock_tempfile.return_value.__enter__.return_value = mock_temp
+        
+        # Mock file reading
+        mock_open.return_value.__enter__.return_value.read.return_value = "Updated content"
+        
+        # Mock subprocess (editor)
+        mock_subprocess.return_value = None
+        
+        # Mock thought
+        mock_thought = MagicMock(content="Original content")
+        
+        with patch.object(self.repo, 'get_thought_by_id', return_value=mock_thought):
+            with patch.object(self.repo, 'update_thought', return_value=True):
+                with patch('thinkflow.cli.thought_repo', self.repo):
+                    result = self.runner.invoke(app, ["edit"])
+        
+        assert result.exit_code == 0
+        assert "Thought updated successfully" in result.stdout
+    
+    @patch('thinkflow.cli._select_thought_with_fzf')
+    @patch('thinkflow.cli.get_db_session')
+    def test_delete_command_confirmed(self, mock_get_session, mock_select):
+        """Test delete command with user confirmation"""
+        mock_session = MagicMock()
+        mock_get_session.return_value.__enter__.return_value = mock_session
+        mock_select.return_value = "test-id-123"
+        
+        # Mock thought
+        mock_thought = MagicMock(
+            content="Test thought to delete",
+            timestamp=MagicMock(strftime=MagicMock(return_value="2024-01-01 10:30")),
+            source="text"
+        )
+        
+        with patch.object(self.repo, 'get_thought_by_id', return_value=mock_thought):
+            with patch.object(self.repo, 'delete_thought', return_value=True):
+                with patch('thinkflow.cli.thought_repo', self.repo):
+                    with patch('typer.confirm', return_value=True):
+                        result = self.runner.invoke(app, ["delete"])
+        
+        assert result.exit_code == 0
+        assert "Thought deleted successfully" in result.stdout
+    
+    @patch('thinkflow.cli._select_thought_with_fzf')
+    @patch('thinkflow.cli.get_db_session')
+    def test_delete_command_cancelled(self, mock_get_session, mock_select):
+        """Test delete command when user cancels"""
+        mock_session = MagicMock()
+        mock_get_session.return_value.__enter__.return_value = mock_session
+        mock_select.return_value = "test-id-123"
+        
+        mock_thought = MagicMock(
+            content="Test thought",
+            timestamp=MagicMock(strftime=MagicMock(return_value="2024-01-01 10:30")),
+            source="text"
+        )
+        
+        with patch.object(self.repo, 'get_thought_by_id', return_value=mock_thought):
+            with patch('thinkflow.cli.thought_repo', self.repo):
+                with patch('typer.confirm', return_value=False):
+                    result = self.runner.invoke(app, ["delete"])
+        
+        assert result.exit_code == 0
+        assert "Deletion cancelled" in result.stdout
