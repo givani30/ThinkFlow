@@ -51,8 +51,9 @@ class LeftPanelComponent:
             content.append(f"{section_title} ({len(section_data)})", style="bold bright_white")
             content.append(" ───────────\n", style="dim")
             
-            # Only show thoughts for current section or if expanded
-            if section_key == state.selected_section:
+            # Show thoughts based on expand mode
+            if section_key == state.selected_section or state.all_sections_expanded:
+                # Show expanded state
                 self._render_section_thoughts(content, section_data, state)
             else:
                 # Show collapsed state for other sections
@@ -124,31 +125,37 @@ class LeftPanelComponent:
         
         # Static filter counts for Phase 1
         filters = [
-            ("1", "All", 47),
-            ("2", "Unprocessed", 23),
-            ("3", "AI-ready", 12),
-            ("4", "AI-enhanced", 8),
-            ("5", "Exported", 5),
-            ("6", "Urgent", 3)
+            ("1", "All", 47, "all"),
+            ("2", "Unprocessed", 23, "unprocessed"),
+            ("3", "AI-ready", 12, "ai_ready"),
+            ("4", "AI-enhanced", 8, "ai_enhanced"),
+            ("5", "Exported", 5, "exported"),
+            ("6", "Urgent", 3, "urgent")
         ]
         
-        for key, label, count in filters:
-            if state.selected_filter == label.lower() or (state.selected_filter == "all" and key == "1"):
-                style = "bold bright_cyan"
+        for key, label, count, filter_key in filters:
+            is_active = state.selected_filter == filter_key
+            
+            if is_active:
+                # Active filter - bold with background and indicator
+                row_text = f"► [{key}] {label}"
+                style = "bold black on bright_cyan"
                 count_style = "bold bright_white"
             else:
-                style = "dim white"
-                count_style = "cyan"
+                # Inactive filter - dim
+                row_text = f"  [{key}] {label}"
+                style = "dim"
+                count_style = "dim cyan"
             
             table.add_row(
-                f"[{key}] {label}",
+                row_text,
                 f"[{count_style}]{count}[/{count_style}]",
                 style=style
             )
         
         return Panel(
             table,
-            title="🔍 FILTERS",
+            title="🔍 \\[f]ILTERS",
             style="bright_blue",
             box=box.ROUNDED
         )

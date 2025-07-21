@@ -27,7 +27,11 @@ class DashboardState:
     
     # Filter and search state
     selected_filter: str = "all"
+    filter_mode_active: bool = False
     search_query: str = ""
+    
+    # Section expand/collapse state
+    all_sections_expanded: bool = False
     
     # AI interaction state
     expanded_ai_interactions: Set[str] = field(default_factory=set)

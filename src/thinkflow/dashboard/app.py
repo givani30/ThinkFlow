@@ -56,7 +56,7 @@ class SplitPanelDashboard:
         self.layout.split_column(
             Layout(name="header", size=3),
             Layout(name="main"),
-            Layout(name="footer", size=2)
+            Layout(name="footer", size=3)
         )
         
         # Split main area into left (60%) and right (40%) panels

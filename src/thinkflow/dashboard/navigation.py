@@ -90,6 +90,7 @@ class KeyboardHandler:
         self.registry.register('\\x1b[A', lambda: self._move_selection(-1), {'left_panel'}, "Move up")
         self.registry.register('g', self._move_to_first, {'left_panel'}, "Go to first")
         self.registry.register('G', self._move_to_last, {'left_panel'}, "Go to last")
+        self.registry.register(' ', self._toggle_expand_all, {'left_panel'}, "Toggle expand all sections")
         
         # Section switching (left panel)
         self.registry.register('1', lambda: self._switch_section('today'), {'left_panel'}, "Today section")
@@ -97,20 +98,33 @@ class KeyboardHandler:
         self.registry.register('3', lambda: self._switch_section('this_week'), {'left_panel'}, "This week section")
         self.registry.register('4', lambda: self._switch_section('older'), {'left_panel'}, "Older section")
         
-        # Filters (left panel)
-        self.registry.register('5', lambda: self._set_filter('exported'), {'left_panel'}, "Exported filter")
-        self.registry.register('6', lambda: self._set_filter('urgent'), {'left_panel'}, "Urgent filter")
+        # Filter mode (left panel)
+        self.registry.register('f', self._enter_filter_mode, {'left_panel'}, "Enter filter mode")
+        
+        # Filter selections (when in filter mode)
+        self.registry.register('1', lambda: self._set_filter('all'), {'filter_mode'}, "All thoughts")
+        self.registry.register('2', lambda: self._set_filter('unprocessed'), {'filter_mode'}, "Unprocessed")
+        self.registry.register('3', lambda: self._set_filter('ai_ready'), {'filter_mode'}, "AI-ready")
+        self.registry.register('4', lambda: self._set_filter('ai_enhanced'), {'filter_mode'}, "AI-enhanced")
+        self.registry.register('5', lambda: self._set_filter('exported'), {'filter_mode'}, "Exported")
+        self.registry.register('6', lambda: self._set_filter('urgent'), {'filter_mode'}, "Urgent")
+        self.registry.register('\\\\x1b', self._exit_filter_mode, {'filter_mode'}, "Exit filter mode")
+        self.registry.register('f', self._exit_filter_mode, {'filter_mode'}, "Exit filter mode")
         
         # Open detailed view (left panel)
         self.registry.register('\\n', self._open_selected_thought, {'left_panel'}, "Open details")
         self.registry.register('\\r', self._open_selected_thought, {'left_panel'}, "Open details")
         self.registry.register('\\x1b[C', self._open_selected_thought, {'left_panel'}, "Open details")
         
-        # AI actions (right panel)
-        self.registry.register('e', self._enhance_with_ai, {'right_panel'}, "Enhance with AI")
-        self.registry.register('c', self._critique_with_ai, {'right_panel'}, "Critique with AI")
-        self.registry.register('s', self._summarize_with_ai, {'right_panel'}, "Summarize with AI")
-        self.registry.register('q', self._focus_custom_prompt, {'right_panel'}, "Custom AI prompt")
+        # Thought actions (left panel)
+        self.registry.register('e', self._edit_thought, {'left_panel'}, "Edit thought")
+        self.registry.register('c', self._copy_thought, {'left_panel'}, "Copy thought")
+        
+        # AI actions (right panel) - Phase 2 implementation
+        # self.registry.register('e', self._enhance_with_ai, {'right_panel'}, "Enhance with AI")
+        # self.registry.register('c', self._critique_with_ai, {'right_panel'}, "Critique with AI")
+        # self.registry.register('s', self._summarize_with_ai, {'right_panel'}, "Summarize with AI")
+        # self.registry.register('q', self._focus_custom_prompt, {'right_panel'}, "Custom AI prompt")
         
         # Thought actions (right panel)
         self.registry.register('d', self._delete_thought, {'right_panel'}, "Delete thought")
@@ -192,8 +206,12 @@ class KeyboardHandler:
         state = self.app.state
         contexts = {'global'}
         
-        # Panel context
-        contexts.add(f"{state.current_panel}_panel")
+        # Filter mode overrides normal panel navigation
+        if state.filter_mode_active:
+            contexts.add('filter_mode')
+        else:
+            # Panel context (only when not in filter mode)
+            contexts.add(f"{state.current_panel}_panel")
         
         # Mode context
         contexts.add(f"{state.current_mode}_mode")
@@ -225,25 +243,20 @@ class KeyboardHandler:
             'left_panel': 'Left Panel (Thought Browser)',
             'right_panel': 'Right Panel (Details & Actions)',
             'browse_mode': 'Browse Mode',
-            'search_mode': 'Search Mode'
+            'search_mode': 'Search Mode',
+            'filter_mode': 'Filter Mode'
         }
         
         for context, bindings in help_sections.items():
             if context in context_names:
-                help_content += f"[bold]{context_names[context]}:[/bold]\\n"
-                for binding in bindings:
-                    # Format key display
-                    key_display = binding.key
-                    if key_display == '\\t':
-                        key_display = 'Tab'
-                    elif key_display.startswith('\\x1b['):
-                        arrow_keys = {'\\x1b[A': '↑', '\\x1b[B': '↓', '\\x1b[C': '→', '\\x1b[D': '←'}
-                        key_display = arrow_keys.get(key_display, key_display)
-                    elif key_display in ['\\n', '\\r']:
-                        key_display = 'Enter'
-                    
-                    help_content += f"  {key_display:<12} {binding.description}\\n"
-                help_content += "\\n"
+                help_content += f"[bold]{context_names[context]}:[/bold]\n"
+                
+                # Group similar bindings to reduce duplication
+                grouped_bindings = self._group_similar_bindings(bindings)
+                
+                for display_text, description in grouped_bindings:
+                    help_content += f"  {display_text:<12} {description}\n"
+                help_content += "\n"
         
         help_content += "[dim]Press any key to continue...[/dim]"
         
@@ -253,6 +266,49 @@ class KeyboardHandler:
         except:
             pass
         return True
+    
+    def _group_similar_bindings(self, bindings):
+        """Group similar key bindings to reduce duplication in help."""
+        grouped = {}
+        
+        for binding in bindings:
+            # Format key display
+            key_display = self._format_key_display(binding.key)
+            
+            # Group by description
+            desc = binding.description
+            if desc not in grouped:
+                grouped[desc] = []
+            grouped[desc].append(key_display)
+        
+        # Create consolidated display entries
+        result = []
+        for description, keys in grouped.items():
+            if len(keys) == 1:
+                result.append((keys[0], description))
+            else:
+                # Combine multiple keys
+                combined_keys = "/".join(keys)
+                result.append((combined_keys, description))
+        
+        return result
+    
+    def _format_key_display(self, key):
+        """Format a single key for display."""
+        if key == '\t':
+            return 'Tab'
+        elif key.startswith('\\x1b['):
+            # Handle escaped sequences stored as literal strings
+            arrow_keys = {'\\x1b[A': '↑', '\\x1b[B': '↓', '\\x1b[C': '→', '\\x1b[D': '←'}
+            return arrow_keys.get(key, key)
+        elif key.startswith('\x1b['):
+            # Handle actual escape sequences  
+            arrow_keys = {'\x1b[A': '↑', '\x1b[B': '↓', '\x1b[C': '→', '\x1b[D': '←'}
+            return arrow_keys.get(key, key)
+        elif key in ['\n', '\r', '\\n', '\\r']:
+            return 'Enter'
+        else:
+            return key
     
     def _refresh_data(self) -> bool:
         """Refresh dashboard data."""
@@ -276,7 +332,7 @@ class KeyboardHandler:
         return True
     
     def _move_selection(self, delta: int) -> bool:
-        """Move selection within current section."""
+        """Move selection within and between sections seamlessly."""
         state = self.app.state
         section_data = self.app.get_current_section_data()
         
@@ -284,13 +340,20 @@ class KeyboardHandler:
             return True
         
         old_index = state.selected_index
-        state.selected_index = max(0, min(len(section_data) - 1, state.selected_index + delta))
+        new_index = state.selected_index + delta
         
-        # Update detailed thought if selection changed
-        if state.selected_index != old_index:
-            state.detailed_thought = section_data[state.selected_index]
-        
-        return True
+        # Check if we need to move to another section
+        if new_index < 0:
+            # Move to previous section
+            return self._move_to_previous_section_end()
+        elif new_index >= len(section_data):
+            # Move to next section
+            return self._move_to_next_section_start()
+        else:
+            # Stay in current section
+            state.selected_index = new_index
+            state.detailed_thought = section_data[new_index]
+            return True
     
     def _move_to_first(self) -> bool:
         """Move selection to first item."""
@@ -326,9 +389,73 @@ class KeyboardHandler:
             state.detailed_thought = None
         return True
     
+    def _move_to_previous_section_end(self) -> bool:
+        """Move to the last item of the previous section."""
+        state = self.app.state
+        sections = ["today", "yesterday", "this_week", "older"]
+        
+        try:
+            current_idx = sections.index(state.selected_section)
+            if current_idx > 0:
+                # Move to previous section
+                prev_section = sections[current_idx - 1]
+                state.selected_section = prev_section
+                
+                # Get data for the previous section and move to last item
+                prev_data = getattr(state.dashboard_data, prev_section, [])
+                if prev_data:
+                    state.selected_index = len(prev_data) - 1
+                    state.detailed_thought = prev_data[-1]
+                else:
+                    state.selected_index = 0
+                    state.detailed_thought = None
+            # If already at first section, stay at first item
+            else:
+                state.selected_index = 0
+                section_data = self.app.get_current_section_data()
+                if section_data:
+                    state.detailed_thought = section_data[0]
+        except ValueError:
+            # If current section not found, just move to index 0
+            state.selected_index = 0
+        
+        return True
+    
+    def _move_to_next_section_start(self) -> bool:
+        """Move to the first item of the next section."""
+        state = self.app.state
+        sections = ["today", "yesterday", "this_week", "older"]
+        
+        try:
+            current_idx = sections.index(state.selected_section)
+            if current_idx < len(sections) - 1:
+                # Move to next section
+                next_section = sections[current_idx + 1]
+                state.selected_section = next_section
+                state.selected_index = 0
+                
+                # Get data for the next section
+                next_data = getattr(state.dashboard_data, next_section, [])
+                if next_data:
+                    state.detailed_thought = next_data[0]
+                else:
+                    state.detailed_thought = None
+            # If already at last section, stay at last item
+            else:
+                section_data = self.app.get_current_section_data()
+                if section_data:
+                    state.selected_index = len(section_data) - 1
+                    state.detailed_thought = section_data[-1]
+        except ValueError:
+            # If current section not found, just move to index 0
+            state.selected_index = 0
+        
+        return True
+    
     def _set_filter(self, filter_name: str) -> bool:
-        """Set the current filter."""
+        """Set the current filter (stay in filter mode)."""
         self.app.state.selected_filter = filter_name
+        # Stay in filter mode - user can press f or esc to exit
         # TODO: Implement actual filtering in Phase 2
         return True
     
@@ -389,4 +516,29 @@ class KeyboardHandler:
     def _escape_search(self) -> bool:
         """Cancel search mode."""
         # TODO: Implement in Phase 2
+        return True
+    
+    def _edit_thought(self) -> bool:
+        """Edit the selected thought in external editor."""
+        # TODO: Implement in Phase 2
+        return True
+    
+    def _copy_thought(self) -> bool:
+        """Copy selected thought content to clipboard."""
+        # TODO: Implement in Phase 2
+        return True
+    
+    def _enter_filter_mode(self) -> bool:
+        """Enter filter selection mode."""
+        self.app.state.filter_mode_active = True
+        return True
+    
+    def _exit_filter_mode(self) -> bool:
+        """Exit filter selection mode."""
+        self.app.state.filter_mode_active = False
+        return True
+    
+    def _toggle_expand_all(self) -> bool:
+        """Toggle between expanding only current section vs all sections."""
+        self.app.state.all_sections_expanded = not self.app.state.all_sections_expanded
         return True

@@ -39,16 +39,47 @@ class FooterComponent:
         )
     
     def _render_navigation_hints(self, state: DashboardState) -> Text:
-        """Render navigation hints based on current mode."""
+        """Render navigation hints based on current panel."""
         text = Text()
-        text.append("Navigate: ", style="dim")
-        text.append("j/k/↕", style="bold cyan")
-        text.append(" • Select: ", style="dim")
-        text.append("Enter/→", style="bold cyan")
-        text.append(" • Filter: ", style="dim")
-        text.append("1-6", style="bold cyan")
-        text.append(" • AI: ", style="dim")
-        text.append("e/c/s", style="bold cyan")
+        
+        if state.current_panel == "left":
+            if state.filter_mode_active:
+                # Filter mode - show filter-specific shortcuts
+                text.append("Select Filter: ", style="dim")
+                text.append("1-6", style="bold cyan")
+                text.append(" • Exit: ", style="dim")
+                text.append("f/Esc", style="bold cyan")
+            else:
+                # Normal left panel - thought browsing shortcuts
+                text.append("Navigate: ", style="dim")
+                text.append("j/k/↕", style="bold cyan")
+                text.append(" • Select: ", style="dim")
+                text.append("Enter", style="bold cyan")
+                text.append(" • Sections: ", style="dim")
+                text.append("1-4", style="bold cyan")
+                text.append(" • Filters: ", style="dim")
+                text.append("f", style="bold cyan")
+                text.append(" • Expand: ", style="dim")
+                text.append("Space", style="bold cyan")
+                text.append(" • Edit: ", style="dim")
+                text.append("e", style="bold cyan")
+                text.append(" • Copy: ", style="dim")
+                text.append("c", style="bold cyan")
+        else:
+            # Right panel - detail view shortcuts
+            text.append("Actions: ", style="dim")
+            text.append("d", style="bold cyan")
+            text.append(":delete ", style="dim")
+            text.append("t", style="bold cyan")
+            text.append(":tags ", style="dim")
+            text.append("x", style="bold cyan")
+            text.append(":export", style="dim")
+        
+        # Global shortcuts
+        text.append(" • Switch: ", style="dim")
+        text.append("Tab", style="bold cyan")
+        text.append(" • Quit: ", style="dim")
+        text.append("q", style="bold cyan")
         
         return text
     
@@ -61,6 +92,11 @@ class FooterComponent:
         text.append(state.current_mode.title(), style="bold")
         text.append(" • Panel: ", style="dim")
         text.append(state.current_panel.title(), style="bold cyan")
+        
+        # Filter mode indicator
+        if state.filter_mode_active:
+            text.append(" • ", style="dim")
+            text.append("FILTER MODE", style="bold yellow")
         
         # Current selection info
         if state.dashboard_data:
