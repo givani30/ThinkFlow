@@ -1,5 +1,5 @@
 from sqlmodel import Session, select
-from .models import Thought, AIInteraction
+from . import Thought, AIInteraction
 from collections.abc import Sequence
 from typing import Optional
 from collections import defaultdict

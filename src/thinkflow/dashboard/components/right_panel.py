@@ -107,8 +107,8 @@ class RightPanelComponent:
         return Panel(
             content,
             title=None,
-            style=None,
-            box=None,
+            style="",
+            box=box.MINIMAL,
             padding=(0, 1)
         )
     
@@ -122,8 +122,8 @@ class RightPanelComponent:
         return Panel(
             content,
             title=None,
-            style=None,
-            box=None,
+            style="",
+            box=box.MINIMAL,
             padding=(0, 1)
         )
     

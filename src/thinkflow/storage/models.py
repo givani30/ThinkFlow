@@ -5,7 +5,9 @@ import sqlalchemy as sa
 from typing import Dict, List, Any
 
 
-class Thought(SQLModel, table=True, extend_existing=True):
+class Thought(SQLModel, table=True):
+    __table_args__ = {'extend_existing': True}
+    
     id: str = Field(primary_key=True, default_factory=lambda: str(uuid.uuid4()))
     content: str
     timestamp: datetime = Field(default_factory=datetime.now)
@@ -23,10 +25,11 @@ class Thought(SQLModel, table=True, extend_existing=True):
     updated_at: datetime = Field(default_factory=datetime.now, sa_column=sa.Column(sa.DateTime, default=datetime.now, onupdate=datetime.now))
 
 
-class AIInteraction(SQLModel, table=True, extend_existing=True):
-        # This is the correct, standard approach for composite indexes
+class AIInteraction(SQLModel, table=True):
+    # This is the correct, standard approach for composite indexes and extending existing tables
     __table_args__ = (
         Index("idx_thought_interactions", "thought_id", "timestamp"),
+        {'extend_existing': True}
     )
 
     id: int = Field(primary_key=True, default=None)

@@ -7,7 +7,7 @@ from typing import Tuple
 from rich.console import Console
 from sqlmodel import Session
 
-from thinkflow.storage.models import Thought
+from thinkflow.storage import Thought
 from thinkflow.storage.repository import ThoughtRepository
 
 console = Console()

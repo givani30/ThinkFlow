@@ -118,7 +118,7 @@ class LeftPanelComponent:
     
     def _render_filter_panel(self, state: DashboardState) -> Panel:
         """Render the filter panel with counts."""
-        table = Table(show_header=False, box=None, padding=(0, 1))
+        table = Table(show_header=False, box=box.MINIMAL, padding=(0, 1))
         table.add_column("", style="dim")
         table.add_column("", justify="right", style="dim")
         

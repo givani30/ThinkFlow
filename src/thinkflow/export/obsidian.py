@@ -6,7 +6,7 @@ from collections import defaultdict
 from sqlmodel import Session
 
 from .base import BaseExporter
-from ..storage.models import Thought
+from ..storage import Thought
 
 
 class ObsidianExporter(BaseExporter):

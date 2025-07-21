@@ -122,34 +122,58 @@ class KeyboardHandler:
         self.registry.register('\\x1b', self._escape_search, {'search_mode'}, "Cancel search")
     
     def get_char(self) -> str:
-        """Get a single character from stdin with proper terminal handling."""
+        """Get a single character from stdin using termios."""
         try:
-            if sys.stdin.isatty():
-                # Real terminal - use raw mode
-                old_settings = termios.tcgetattr(sys.stdin)
-                try:
-                    tty.setraw(sys.stdin.fileno())
-                    char = sys.stdin.read(1)
-                    
-                    # Handle arrow keys and escape sequences
-                    if char == '\\x1b':
-                        try:
-                            char += sys.stdin.read(2)
-                        except:
-                            pass
-                    
-                    return char
-                finally:
-                    termios.tcsetattr(sys.stdin, termios.TCSADRAIN, old_settings)
-            else:
-                # Not a real terminal - use input with prompt
-                response = input("\\nCommand (q to quit): ").strip().lower()
-                return response[0] if response else ''
+            # Store original terminal settings
+            fd = sys.stdin.fileno()
+            old_settings = termios.tcgetattr(fd)
+            
+            try:
+                # Set terminal to raw mode
+                tty.setraw(fd)
                 
-        except (ImportError, OSError):
-            # Fallback for systems without termios
-            response = input("\\nCommand (q to quit): ").strip().lower()
-            return response[0] if response else ''
+                # Read a single character
+                char = sys.stdin.read(1)
+                
+                # Handle special characters
+                if ord(char) == 27:  # ESC sequence
+                    # Read the next two characters for arrow keys
+                    next_char = sys.stdin.read(1)
+                    if next_char == '[':
+                        direction = sys.stdin.read(1)
+                        if direction == 'A':
+                            return '\\x1b[A'  # Up arrow
+                        elif direction == 'B':
+                            return '\\x1b[B'  # Down arrow
+                        elif direction == 'C':
+                            return '\\x1b[C'  # Right arrow
+                        elif direction == 'D':
+                            return '\\x1b[D'  # Left arrow
+                    return '\\x1b'  # ESC
+                elif ord(char) == 3:  # Ctrl+C
+                    return 'q'  # Treat as quit
+                elif ord(char) == 9:  # Tab
+                    return '\\t'
+                elif ord(char) == 13:  # Enter
+                    return '\\n'
+                
+                return char.lower()
+                
+            finally:
+                # Restore original terminal settings
+                termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
+                
+        except (EOFError, KeyboardInterrupt):
+            return 'q'  # Graceful exit
+        except Exception:
+            # Fallback for non-Unix systems or other issues
+            try:
+                response = input("Command (q to quit): ")
+                if not response:
+                    return ''
+                return response.lower()[0]
+            except:
+                return 'q'
     
     def handle_key(self, key: str) -> bool:
         """Handle keyboard input using the registry. Returns False to quit."""

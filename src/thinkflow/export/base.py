@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 from pathlib import Path
 
-from ..storage.models import Thought
+from ..storage import Thought
 from ..storage.repository import ThoughtRepository
 
 

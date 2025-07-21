@@ -8,7 +8,7 @@ from typing import List, Optional, Callable, Dict, Any
 from sqlmodel import Session
 
 from ..storage.repository import ThoughtRepository
-from ..storage.models import Thought, AIInteraction
+from ..storage import Thought, AIInteraction
 from .models import (
     DashboardData,
     ThoughtData, 

@@ -21,8 +21,14 @@ from ..dashboard import SplitPanelDashboard
 
 def dashboard_command():
     """Launch the split-panel dashboard."""
-    app = SplitPanelDashboard()
-    app.run()
+    try:
+        app = SplitPanelDashboard()
+        app.run()
+    except Exception as e:
+        import traceback
+        console.print(f"[red]Dashboard error: {e}[/red]")
+        console.print("[dim]Full traceback:[/dim]")
+        traceback.print_exc()
 
 console = Console()
 app = typer.Typer()

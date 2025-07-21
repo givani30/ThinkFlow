@@ -9,7 +9,7 @@ from typing import Dict, Any, Optional
 from datetime import datetime
 from dataclasses import dataclass
 
-from ..storage.models import Thought
+from ..storage import Thought
 
 
 @dataclass

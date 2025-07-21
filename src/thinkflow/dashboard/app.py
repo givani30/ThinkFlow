@@ -68,13 +68,6 @@ class SplitPanelDashboard:
     def run(self):
         """Run the interactive dashboard."""
         try:
-            # Detect terminal size
-            self._detect_terminal_size()
-            
-            # Check minimum terminal requirements
-            if not self._check_terminal_requirements():
-                return
-            
             # Clear screen and initialize
             self.console.clear()
             self.console.print("")  # Top padding
@@ -82,9 +75,12 @@ class SplitPanelDashboard:
             # Load initial data
             self._refresh_data()
             
-            # Start the main loop
-            with Live(self.layout, console=self.console, refresh_per_second=10, screen=True) as live:
-                self._update_display()
+            # Update display first
+            self._update_display()
+            
+            # Start the main loop using screen instead of Live
+            with self.console.screen() as screen:
+                screen.update(self.layout)
                 
                 while True:
                     try:
@@ -92,35 +88,24 @@ class SplitPanelDashboard:
                         if not self.keyboard_handler.handle_key(char):
                             break
                         
-                        # Update display if needed
+                        # Update screen only when needed
                         self._update_display()
+                        screen.update(self.layout)
                         
                     except KeyboardInterrupt:
                         break
                     except EOFError:
+                        # Handle EOF gracefully
+                        break
+                    except Exception as e:
+                        self.console.print(f"[red]Input error: {e}[/red]")
+                        import traceback
+                        traceback.print_exc()
                         break
                         
         except Exception as e:
             self.console.print(f"[red]Dashboard error: {e}[/red]")
     
-    def _detect_terminal_size(self):
-        """Detect and store terminal dimensions."""
-        size = self.console.size
-        self.state.terminal_width = size.width
-        self.state.terminal_height = size.height
-    
-    def _check_terminal_requirements(self) -> bool:
-        """Check if terminal meets minimum size requirements."""
-        min_width = 120
-        min_height = 30
-        
-        if self.state.terminal_width < min_width or self.state.terminal_height < min_height:
-            self.console.print(f"[red]Terminal too small![/red]")
-            self.console.print(f"Minimum required: {min_width}x{min_height}")
-            self.console.print(f"Current: {self.state.terminal_width}x{self.state.terminal_height}")
-            self.console.print("Please resize your terminal and try again.")
-            return False
-        return True
     
     def _refresh_data(self):
         """Refresh dashboard data from service."""
@@ -170,6 +155,41 @@ class SplitPanelDashboard:
         self.layout["footer"].update(
             self.footer.render(self.state)
         )
+    
+    def _update_live_display(self, live):
+        """Update the live display using Rich's proper update method."""
+        # Create a fresh layout with current state
+        fresh_layout = Layout()
+        
+        # Split into header, body, footer (same structure as initialization)
+        fresh_layout.split_column(
+            Layout(name="header", size=3),
+            Layout(name="body"),
+            Layout(name="footer", size=2)
+        )
+        
+        # Split body into left and right panels
+        fresh_layout["body"].split_row(
+            Layout(name="left_panel", ratio=3),  # 60%
+            Layout(name="right_panel", ratio=2)  # 40%
+        )
+        
+        # Update all components with fresh content
+        fresh_layout["header"].update(
+            self.header.render(self.state.dashboard_data, self.state.current_mode)
+        )
+        fresh_layout["left_panel"].update(
+            self.left_panel.render(self.state)
+        )
+        fresh_layout["right_panel"].update(
+            self.right_panel.render(self.state)
+        )
+        fresh_layout["footer"].update(
+            self.footer.render(self.state)
+        )
+        
+        # Use Rich Live's update method
+        live.update(fresh_layout)
     
     def refresh_data(self):
         """Public method to refresh data (called by keyboard handler)."""

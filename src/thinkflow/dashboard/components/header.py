@@ -59,6 +59,6 @@ class HeaderComponent:
         return Panel(
             Align.center(header_content),
             style="bright_blue",
-            box=box.DOUBLE,
+            box=box.SIMPLE,
             padding=(0, 1)
         )

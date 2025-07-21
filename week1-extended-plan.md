@@ -1,363 +1,504 @@
-# ThinkFlow Week 1: Terminal Dashboard with API-Ready Architecture
+# ThinkFlow Week 1: Split-Panel Dashboard with AI Integration
+## Complete Rewrite Based on DASHBOARD_DESIGN.md
 
 ## 🎯 Overview
 
-**Goal**: Build a powerful terminal dashboard for immediate thesis productivity while creating a service layer foundation that enables seamless Week 2 container integration.
+**Goal**: Build a sophisticated 2-panel split dashboard for professional thesis productivity with integrated AI workflow, replacing the simple sidebar approach with a comprehensive workspace interface.
 
-**Strategy**: Implement service layer abstraction from day 1, ensuring the dashboard code remains identical when transitioning to containerized backend.
+**Strategy**: Phased implementation starting with UI structure, then data integration, followed by AI features and advanced interactivity. Maintain service layer abstraction for seamless container transition in Week 2.
 
 ---
 
-## 📋 Extended 5-Day Implementation Plan
+## 📋 4-Phase Implementation Plan
 
-### **Day 1-2: Service Layer Foundation + Core Dashboard**
+### **Phase 1: Core Layout and Static UI (Day 1-2)**
 
-#### **Service Layer Architecture**
-Create abstraction layer that will enable seamless container transition:
+#### **Split Panel Architecture**
+Implement the foundational 2-panel layout from DASHBOARD_DESIGN.md:
 
-```python
-# src/thinkflow/services/thought_service.py
-class ThoughtService:
-    """Business logic layer - same interface for local/API"""
-    def get_dashboard_data(self) -> DashboardData
-    def search_thoughts(self, query: str) -> List[Thought]
-    def update_thought(self, thought_id: str, content: str) -> Thought
-    def delete_thought(self, thought_id: str) -> bool
-
-# src/thinkflow/services/models.py  
-class DashboardData(BaseModel):
-    """Pydantic models for type-safe API contracts"""
-    today: List[Thought]
-    yesterday: List[Thought]
-    this_week: List[Thought]
-    older: List[Thought]
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    HEADER (3 lines)                        │
+├─────────────────────────┬───────────────────────────────────┤
+│     LEFT BROWSER        │        RIGHT DETAIL               │
+│      (60% width)        │        (40% width)                │
+│    (scrollable)         │      (scrollable)                 │
+└─────────────────────────┴───────────────────────────────────┘
+│                    FOOTER (2 lines)                        │
+└─────────────────────────────────────────────────────────────┘
 ```
 
-#### **Core Dashboard Implementation**
-- `thinkflow dash` command opens Rich-based terminal UI
-- Time-grouped thought display (Today/Yesterday/This Week/Older)
-- Keyboard navigation (j/k for up/down, Enter to select, 'q' to quit)
-- Basic layout with header, content area, footer with shortcuts
-- All data access through `ThoughtService` (preparing for API)
+#### **Header Implementation**
+- App identity with thought count: `📝 ThinkFlow (47)`
+- Service status indicators: `Container:🟢 Local:🟢`
+- Current mode display: `Mode: Browse`
+- Global search input field
+- Filter dropdown and sort options
 
-#### **Deliverables Day 1-2:**
-- [ ] `ThoughtService` class with dashboard-specific methods
-- [ ] `DashboardData` Pydantic models for type safety
-- [ ] Basic dashboard UI with Rich layouts
-- [ ] Time-based thought grouping logic
-- [ ] Keyboard navigation framework
-- [ ] Service factory pattern foundation (for Week 2 container switching)
+#### **Left Panel Structure**
+- Time-based sections with collapsible headers
+- Thought preview format with icons and status tags
+- Filter panel with hierarchical categories
+- Selection indicators and navigation markers
+
+#### **Right Panel Framework**
+- Static layout for all major sections:
+  - Thought content display area
+  - Metadata section
+  - Related thoughts section
+  - AI history section (empty state)
+  - AI actions section (static buttons)
+  - General actions section
+
+#### **Footer Design**
+- Navigation hints and keyboard shortcuts
+- Current state display (mode, selection info)
+- System status and help access
+
+#### **Deliverables Phase 1:**
+- [ ] Split panel layout with responsive sizing (60/40)
+- [ ] Complete header with all UI elements (static)
+- [ ] Left panel structure with time sections
+- [ ] Right panel layout with all sections (static content)
+- [ ] Footer with navigation hints
+- [ ] Basic keyboard navigation framework (j/k, panel switching)
+- [ ] Terminal size detection and minimum requirements (120x30)
 
 ---
 
-### **Day 3-4: Interactive Features via Service Layer**
+### **Phase 2: Data Integration and Dynamic Content (Day 2-3)**
 
-#### **Live Search Implementation**
-- Real-time search filtering as user types
-- Fuzzy search with highlighting of matches
-- Search state management within dashboard
-- Debounced search for performance (250ms delay)
+#### **Service Layer Integration**
+Enhanced service layer building on current foundation:
 
-#### **Thought Management Operations**
-- **View Details**: Expand thought to show full content, metadata, timestamps
-- **Edit Thoughts**: Open in external editor (respect `$EDITOR` environment variable)
-- **Delete Thoughts**: Confirmation dialog with 'y/n' prompt
-- **Navigation**: Smooth scrolling through large thought collections
+```python
+class ThoughtService:
+    def get_dashboard_data(self) -> DashboardData
+    def get_thought_details(self, thought_id: str) -> ThoughtWithDetails
+    def search_thoughts(self, request: SearchRequest) -> SearchResults
+    def get_filter_counts(self) -> FilterCounts
+    def get_related_thoughts(self, thought_id: str) -> List[Thought]
+```
+
+#### **Enhanced Data Models**
+```python
+class DashboardData(BaseModel):
+    today: List[ThoughtWithStatus]
+    yesterday: List[ThoughtWithStatus] 
+    this_week: List[ThoughtWithStatus]
+    last_week: List[ThoughtWithStatus]
+    this_month: List[ThoughtWithStatus]
+    older: List[ThoughtWithStatus]
+    total_count: int
+    unprocessed_count: int
+
+class ThoughtWithStatus(BaseModel):
+    thought: Thought
+    status_tags: List[str]  # ['unprocessed', 'ai-enhanced', 'urgent']
+    category_tags: List[str]  # ['thesis', 'research', 'coding']
+    source_icon: str  # '🎤', '📝', '💡', etc.
+```
+
+#### **Left Panel Dynamic Features**
+- Real thought data display with proper formatting
+- Time section grouping with accurate counts
+- Status and category tag rendering with colors
+- Source icons and selection state management
+- Filter panel with real-time counts
+- Basic search functionality
+
+#### **Right Panel Data Display**
+- Thought content rendering with text wrapping
+- Metadata display with formatting
+- Related thoughts with navigation
+- Dynamic content based on current selection
+
+#### **Navigation Implementation**
+- j/k navigation within thought lists
+- Tab/h/l for panel switching
+- 1-6 number keys for filter quick selection
+- g/G for first/last navigation
+- Smooth selection updates
+
+#### **Deliverables Phase 2:**
+- [ ] Enhanced service layer with all required methods
+- [ ] Dynamic thought data display in left panel
+- [ ] Time-based grouping with proper counts
+- [ ] Status tags and category rendering with colors
+- [ ] Filter panel with real-time counts
+- [ ] Right panel content display based on selection
+- [ ] Complete keyboard navigation implementation
+- [ ] Search functionality (basic)
+- [ ] Related thoughts detection and display
+
+---
+
+### **Phase 3: AI Integration and Detail Panel (Day 3-4)**
+
+#### **AI History Implementation**
+Complete AI interaction tracking and display:
+
+```python
+class AIInteraction(BaseModel):
+    id: str
+    thought_id: str
+    provider: str  # 'gemini', 'claude', etc.
+    preset: str    # 'enhance', 'critique', 'summarize', 'custom'
+    prompt: str
+    response_text: str
+    timestamp: datetime
+    processing_time_ms: int
+    expanded: bool = False
+```
+
+#### **AI History Section**
+- Display all AI interactions for current thought
+- Collapsible/expandable responses
+- Provider and preset indicators
+- Processing time and timestamp display
+- Individual interaction actions (expand, copy, delete)
+
+#### **AI Actions Integration**
+- Preset button implementation (enhance, critique, summarize)
+- Provider selection dropdown
+- Custom prompt input field (multi-line)
+- Loading states during AI processing
+- Error handling and user feedback
+
+#### **Expanded AI View**
+Full AI response display with:
+- Complete response text with formatting
+- Response metadata (timing, model info)
+- Additional actions (copy full, save as thought, delete)
+- Scrollable content for long responses
+
+#### **Enhanced Detail Panel**
+- Full thought content with scrolling
+- Complete metadata display
+- Related thoughts with previews
+- Improved visual hierarchy
+
+#### **AI Workflow Integration**
+- Connect to existing AI functionality in ThinkFlow
+- Preserve AI interaction history in database
+- Implement AI response caching
+- Provider management and configuration
+
+#### **Deliverables Phase 3:**
+- [ ] AI interaction data models and storage
+- [ ] AI history section with expandable responses
+- [ ] AI action buttons with preset integration
+- [ ] Custom prompt input and processing
+- [ ] Provider selection and configuration
+- [ ] AI response expansion/collapse functionality
+- [ ] Loading states and error handling for AI operations
+- [ ] Integration with existing ThinkFlow AI features
+- [ ] AI interaction persistence and retrieval
+
+---
+
+### **Phase 4: Advanced Features and Polish (Day 4-5)**
+
+#### **Advanced Search Implementation**
+- Real-time search with debouncing
+- Search highlighting in results
+- Advanced filters and sorting
+- Search history and suggestions
+
+#### **Interactive Features**
+- External editor integration ($EDITOR support)
+- Delete operations with confirmation
+- Thought editing and updating
+- Tag management and categorization
+- Export functionality
 
 #### **Enhanced UI Features**
-- Status bar showing total thoughts, search results count
-- Loading indicators for operations
-- Error handling with user-friendly messages
-- Keyboard shortcuts help panel ('h' key)
+- Loading indicators for all operations
+- Smooth animations and transitions
+- Error messages and user feedback
+- Help overlay system
+- Keyboard shortcut hints
 
-#### **Deliverables Day 3-4:**
-- [ ] Live search functionality with real-time filtering
-- [ ] External editor integration for thought editing
-- [ ] Delete operations with confirmation workflow
-- [ ] Detailed thought view with metadata display
-- [ ] Enhanced keyboard shortcuts and help system
-- [ ] Error handling and user feedback systems
-- [ ] All operations implemented via service layer methods
-
----
-
-### **Day 5: Polish, Performance & API Readiness**
+#### **Responsive Design**
+- Terminal size adaptation (120+, 140+, small terminal)
+- Dynamic panel resizing
+- Content overflow handling
+- Graceful degradation
 
 #### **Performance Optimization**
-- Pagination for large thought collections (load more on demand)
-- Search result caching and debouncing
-- Smooth UI updates and responsive design
-- Memory usage optimization for long-running sessions
+- Lazy loading for large collections
+- Virtual scrolling for performance
+- Debounced operations
+- Memory management
 
 #### **Configuration Integration**
-- Dashboard settings in configuration file
+- Dashboard settings in config file
 - Customizable keyboard shortcuts
-- Configurable display options (date formats, grouping, etc.)
-- Default editor preferences
+- AI provider preferences
+- Display options and themes
 
-#### **API Transition Preparation**
-- Async variants of service methods (ready for HTTP calls)
-- HTTP client stub implementation (for Week 2)
-- Container health check utilities
-- Service factory with fallback logic framework
+#### **Error Handling and Edge Cases**
+- AI provider unavailable scenarios
+- Network timeout handling
+- Empty states and onboarding
+- Data synchronization issues
 
-#### **Testing & Documentation**
-- Unit tests for service layer methods
-- Integration tests for dashboard operations
-- Performance testing with large datasets (1000+ thoughts)
-- Updated documentation and CLI help
-
-#### **Deliverables Day 5:**
-- [ ] Performance optimization for large thought collections
-- [ ] Configuration integration for dashboard settings
-- [ ] Async service method variants (API-ready)
-- [ ] Container health check and fallback utilities
-- [ ] Comprehensive testing suite
-- [ ] Updated documentation and CLI help
-- [ ] Production-ready dashboard for thesis productivity
+#### **Deliverables Phase 4:**
+- [ ] Advanced search with real-time filtering and highlighting
+- [ ] External editor integration for thought editing
+- [ ] Delete and update operations with confirmation
+- [ ] Tag management and categorization
+- [ ] Export functionality
+- [ ] Comprehensive error handling and user feedback
+- [ ] Responsive design for various terminal sizes
+- [ ] Performance optimization for large datasets
+- [ ] Configuration integration
+- [ ] Help system and keyboard shortcut discovery
 
 ---
 
-## 🏗️ API-Ready Architecture Design
+## 🏗️ Technical Architecture
 
-### **Service Layer Pattern**
+### **Service Layer Pattern (Enhanced)**
 ```python
-# Week 1: Internal service calls
+# Enhanced service interface for split panel dashboard
 class ThoughtService:
-    def __init__(self, session_factory: Callable):
-        self.session_factory = session_factory
-        self.repository = ThoughtRepository()
-    
-    def get_dashboard_data(self) -> DashboardData:
-        with self.session_factory() as session:
-            recent = self.repository.get_recent_thoughts(session, limit=100)
-            return self._group_by_time(recent)
+    def get_dashboard_data(self) -> DashboardData
+    def get_thought_details(self, thought_id: str) -> ThoughtWithDetails
+    def search_thoughts(self, request: SearchRequest) -> SearchResults
+    def get_filter_counts(self) -> FilterCounts
+    def get_related_thoughts(self, thought_id: str) -> List[Thought]
+    def get_ai_history(self, thought_id: str) -> List[AIInteraction]
+    def send_ai_request(self, request: AIRequest) -> AIInteraction
+    def update_ai_interaction(self, interaction_id: str, expanded: bool) -> AIInteraction
+    def delete_ai_interaction(self, interaction_id: str) -> bool
 
-# Week 2: Same interface, HTTP backend (dashboard code unchanged!)
-class APIThoughtService:
-    def __init__(self, base_url: str):
-        self.client = httpx.AsyncClient(base_url=base_url)
-    
+# Week 2: Same interface, HTTP backend (dashboard unchanged!)
+class APIThoughtService(ThoughtService):
     async def get_dashboard_data(self) -> DashboardData:
-        response = await self.client.get("/api/v1/thoughts/dashboard")
+        response = await self.client.get("/api/v1/dashboard")
         return DashboardData.parse_obj(response.json())
 ```
 
-### **Service Factory for Seamless Transition**
+### **State Management Architecture**
 ```python
-def get_thought_service() -> ThoughtService:
-    """Factory that chooses local vs API service based on container availability"""
-    config = get_config()
-    if config.use_container and container_is_healthy():
-        return APIThoughtService(config.container_url)
-    else:
-        return ThoughtService(get_db_session)
-
-# Dashboard code (same in Week 1 and Week 2):
-service = get_thought_service()
-dashboard_data = service.get_dashboard_data()
+class DashboardState:
+    current_panel: Literal["left", "right"] = "left"
+    current_mode: Literal["browse", "search", "ai", "export"] = "browse"
+    selected_thought_id: Optional[str] = None
+    selected_filter: str = "all"
+    search_query: str = ""
+    expanded_ai_interactions: Set[str] = field(default_factory=set)
+    
+class PanelState:
+    left_panel: LeftPanelState
+    right_panel: RightPanelState
+    
+class LeftPanelState:
+    scroll_position: int = 0
+    selected_index: int = 0
+    collapsed_sections: Set[str] = field(default_factory=set)
+    
+class RightPanelState:
+    scroll_position: int = 0
+    ai_prompt_focused: bool = False
+    custom_prompt: str = ""
 ```
 
-### **Data Models for API Contract**
+### **UI Component Architecture**
 ```python
-# Pydantic models ensure type safety across local/API boundaries
-class DashboardData(BaseModel):
-    today: List[Thought]
-    yesterday: List[Thought] 
-    this_week: List[Thought]
-    older: List[Thought]
-    total_count: int
-    search_count: Optional[int] = None
-
-class SearchRequest(BaseModel):
-    query: str
-    limit: int = 50
-    filters: Optional[Dict[str, Any]] = None
-
-class ThoughtUpdateRequest(BaseModel):
-    content: str
-    tags: Optional[List[str]] = None
+# Component-based UI architecture
+class SplitPanelDashboard:
+    def __init__(self):
+        self.header = HeaderComponent()
+        self.left_panel = LeftPanelComponent()
+        self.right_panel = RightPanelComponent()
+        self.footer = FooterComponent()
+        self.state = DashboardState()
+        
+class LeftPanelComponent:
+    def __init__(self):
+        self.thought_browser = ThoughtBrowserComponent()
+        self.filter_panel = FilterPanelComponent()
+        
+class RightPanelComponent:
+    def __init__(self):
+        self.content_section = ContentSectionComponent()
+        self.metadata_section = MetadataSectionComponent()
+        self.related_section = RelatedThoughtsComponent()
+        self.ai_history_section = AIHistoryComponent()
+        self.ai_actions_section = AIActionsComponent()
+        self.general_actions = GeneralActionsComponent()
 ```
 
 ---
 
 ## 🎮 Dashboard User Experience
 
-### **Navigation Flow**
+### **Sophisticated Navigation Flow**
 ```
 thinkflow dash
     ↓
 ┌─────────────────────────────────────────────────────────────┐
-│ ThinkFlow Dashboard | 127 thoughts | Press 'h' for help     │
-├─────────────────────────────────────────────────────────────┤
-│ 🔍 Search: [type to filter]                                │
-├─────────────────────────────────────────────────────────────┤
-│ 📅 Today (3)                                               │
-│   ▶ Remember to check thesis citations                     │
-│   ▶ Meeting notes: advisor feedback on chapter 2           │
-│   ▶ Idea: improve methodology section                      │
+│  📝 ThinkFlow (47) • Container:🟢 Local:🟢 • Mode: Browse   │
 │                                                             │
-│ 📅 Yesterday (5)                                           │
-│   ▶ Voice note: research paper summary                     │
-│   ▶ Task: schedule defense presentation                    │
-│   ...                                                       │
-├─────────────────────────────────────────────────────────────┤
-│ j/k: navigate | Enter: view | e: edit | d: delete | q: quit│
+│  🔍 Search: _________________ • Filter: [All ▼] • Sort: ⏰ │
+├─────────────────────────┬───────────────────────────────────┤
+│ THOUGHT BROWSER         │ DETAIL PANEL                      │
+│                         │                                   │
+│ 📅 TODAY (8) ───────────│ ╭─ THOUGHT CONTENT ─────────────╮ │
+│ ▶ [11:30] 🎤 Remember   │ │ Remember to check thesis       │ │
+│   to check thesis...    │ │ citations for accuracy...      │ │
+│   [unprocessed] [urgent]│ ╰───────────────────────────────╯ │
+│                         │                                   │
+│ • [09:15] 📝 Meeting    │ 📊 Meta: 🎤 voice • 11:30 AM     │
+│   notes: advisor...     │ 🏷️  Tags: thesis, citations      │
+│   [ai-enhanced] [thesis]│                                   │
+│                         │ ╭─ AI HISTORY (2) ─────────────╮ │
+│ 📅 YESTERDAY (5) ───────│ │ 🤖 [11:35] gemini • enhance  │ │
+│ • [18:30] 🎤 Voice note │ │    "Added structure and..."   │ │
+│   research paper...     │ │    [↕ Expand] [Copy] [Delete] │ │
+│                         │ ╰───────────────────────────────╯ │
+│ ┌─ FILTERS ────────────┐ │                                   │
+│ │ [1] All (47)         │ │ ╭─ AI ACTIONS ─────────────────╮ │
+│ │ [2] Unprocessed (23) │ │ │ [e] Enhance  [c] Critique     │ │
+│ │ [3] AI-ready (12)    │ │ │ [s] Summarize [q] Custom      │ │
+│ │ [4] AI-enhanced (8)  │ │ │ Provider: [gemini ▼]          │ │
+│ └─────────────────────┘ │ ╰───────────────────────────────╯ │
+├─────────────────────────┴───────────────────────────────────┤
+│ Navigate: j/k/↕ • Select: Enter/→ • Filter: 1-6 • AI: e/c/s │
+│ Mode: Browse • Selection: 3/8 TODAY • Sync: 2m ago • ?: Help│
 └─────────────────────────────────────────────────────────────┘
 ```
 
-### **Keyboard Shortcuts**
-- `j/k` or `↓/↑`: Navigate thoughts
-- `Enter`: View full thought details
-- `e`: Edit selected thought in external editor
-- `d`: Delete thought (with confirmation)
+### **Comprehensive Keyboard Shortcuts**
+#### **Global Navigation**
+- `j/k` or `↓/↑`: Navigate thoughts in left panel
+- `Tab` or `h/l`: Switch between left/right panels
+- `Enter`: Select/activate current item
+- `Esc`: Cancel action/return to browse mode
+- `q`: Quit application
+- `?`: Show help overlay
+
+#### **Browsing and Filtering**
+- `1-6`: Quick filter selection
+- `g/G`: Go to first/last thought
 - `/`: Focus search input
-- `Esc`: Clear search, return to full list
-- `h`: Show help panel
-- `r`: Refresh dashboard data
-- `q`: Quit dashboard
+- `r`: Refresh data
+- `n/p`: Next/previous section
 
-### **Search Experience**
-- Type anywhere to start searching
-- Real-time filtering with highlighted matches
-- Search in content, tags, and metadata
-- Clear with `Esc` or delete all search text
+#### **AI Integration**
+- `e`: Enhance with AI (when thought selected)
+- `c`: Critique with AI
+- `s`: Summarize with AI
+- `q`: Focus custom AI prompt
+- `Space`: Toggle AI response expansion
+- `y`: Copy AI response
 
----
-
-## 🔄 Container Transition Strategy
-
-### **Week 1 → Week 2 Migration Path**
-
-#### **What Changes:**
-- Service implementation (internal → HTTP client)
-- Data source (direct database → API calls)
-- Async/await patterns for network operations
-
-#### **What Stays Identical:**
-- Dashboard UI code and user experience
-- Service method signatures and return types
-- Configuration and keyboard shortcuts
-- All CLI commands and workflows
-
-#### **Fallback Strategy:**
-- Container health monitoring
-- Automatic fallback to local service if container unavailable
-- Graceful degradation with user notification
-- Manual override option in configuration
-
-### **Smart Volume Strategy for Week 2**
-```yaml
-# docker-compose.yml preparation
-volumes:
-  - ~/.config/thinkflow:/app/config:ro    # Read-only config sharing
-  - ~/.local/share/thinkflow:/app/data    # Database persistence  
-  - ~/.cache/thinkflow:/app/models        # Whisper model caching
-```
-
-**Benefits:**
-- Zero data migration required
-- Single config file shared between CLI and container
-- Whisper models persist across container restarts
-- Easy rollback (stop container, CLI works locally)
+#### **Thought Management**
+- `Enter`: View details (left panel) / Activate (right panel)
+- `e`: Edit in external editor
+- `d`: Delete with confirmation
+- `t`: Edit tags
+- `x`: Quick export
 
 ---
 
 ## ✅ Success Criteria
 
-### **Immediate Thesis Productivity (Day 5)**
-- [ ] Dashboard opens instantly with `thinkflow dash`
-- [ ] Can browse 100+ thoughts smoothly with responsive UI
-- [ ] Search finds relevant thoughts in <1 second
-- [ ] Edit operations launch external editor seamlessly
-- [ ] Delete operations work reliably with clear confirmation
-- [ ] Becomes primary method for thought management during thesis work
+### **Professional Thesis Workflow (Day 5)**
+- [ ] Dashboard provides comprehensive thought management for thesis work
+- [ ] AI integration enables thought enhancement and analysis workflow
+- [ ] Split panel design maximizes information density and workflow efficiency
+- [ ] Search and filtering enable quick thought discovery in large collections
+- [ ] External editor integration supports detailed thought development
 
-### **API Readiness (Day 5)**
-- [ ] Service layer abstracts all data operations
-- [ ] Pydantic models define clear API contracts
-- [ ] Async service method variants implemented
-- [ ] Container health check utilities ready
-- [ ] Service factory supports fallback logic
-- [ ] Zero breaking changes required for Week 2 transition
+### **Sophisticated UI Experience (Day 5)**
+- [ ] 2-panel layout works smoothly on 120+ character terminals
+- [ ] All UI elements render correctly with proper spacing and colors
+- [ ] Keyboard navigation covers all functionality without mouse dependency
+- [ ] AI interactions provide immediate feedback and clear result display
+- [ ] Error handling guides users through edge cases and failures
 
-### **Code Quality (Day 5)**
-- [ ] Comprehensive test coverage for service layer
-- [ ] Performance optimized for large thought collections
-- [ ] Clean separation between UI, business logic, and data access
-- [ ] Configuration integration with sensible defaults
-- [ ] Error handling provides clear user feedback
+### **API-Ready Architecture (Day 5)**
+- [ ] Service layer abstracts all data operations for container transition
+- [ ] Enhanced data models support all dashboard features
+- [ ] AI integration layer ready for containerized deployment
+- [ ] Zero breaking changes required for Week 2 container migration
 
 ---
 
 ## 🛠️ Implementation Notes
 
-### **Rich UI Components**
-- Use Rich's `Layout` for responsive design
-- `Live` for real-time search updates
-- `Panel` for grouped content sections
+### **Rich UI Components for Split Panel**
+- `Layout` with sophisticated row/column splits for 2-panel design
+- `Live` for real-time updates without flicker
+- `Panel` with rounded corners for section grouping
 - `Table` for structured thought display
-- `Progress` for loading operations
+- `Text` with markup for colored tags and status indicators
+- `Scrollable` for large content areas
 
-### **External Editor Integration**
+### **AI Integration Architecture**
 ```python
-# Respect user's preferred editor
-import subprocess
-import tempfile
-
-def edit_thought_content(content: str) -> str:
-    editor = os.environ.get('EDITOR', 'nano')
-    with tempfile.NamedTemporaryFile(mode='w+', suffix='.md', delete=False) as f:
-        f.write(content)
-        f.flush()
-        subprocess.run([editor, f.name])
-        f.seek(0)
-        return f.read()
+# AI interaction tracking
+class AIManager:
+    def __init__(self, thought_service: ThoughtService):
+        self.thought_service = thought_service
+        self.providers = self._load_ai_providers()
+    
+    async def enhance_thought(self, thought_id: str, provider: str) -> AIInteraction:
+        thought = await self.thought_service.get_thought(thought_id)
+        response = await self._call_ai_provider(provider, "enhance", thought.content)
+        return await self.thought_service.save_ai_interaction(thought_id, response)
 ```
 
-### **Search Implementation**
-- Fuzzy matching with `fuzzywuzzy` or similar
-- Search in content, tags, and metadata fields
-- Highlight search terms in results
-- Debounced search to avoid excessive database queries
-
-### **Performance Considerations**
-- Lazy loading for large thought collections
-- Cache recent dashboard data
-- Efficient database queries through repository
-- Memory-conscious UI updates
+### **Performance for Large Collections**
+- Virtual scrolling for 1000+ thoughts
+- Lazy loading of AI interactions
+- Debounced search and filtering
+- Efficient state management with minimal redraws
 
 ---
 
-## 📚 File Structure
+## 📚 Enhanced File Structure
 
 ```
 src/thinkflow/
 ├── services/
 │   ├── __init__.py
-│   ├── thought_service.py      # Business logic abstraction
-│   ├── models.py               # Pydantic models for API contracts
-│   └── factory.py              # Service factory for local/API switching
-├── ui/
+│   ├── thought_service.py      # Enhanced business logic
+│   ├── ai_service.py           # AI interaction management
+│   ├── models.py               # Complete data models
+│   └── factory.py              # Service factory
+├── dashboard/
 │   ├── __init__.py
-│   ├── dashboard.py            # Rich-based dashboard implementation
-│   ├── components.py           # Reusable UI components
-│   └── keybindings.py          # Keyboard shortcut handling
+│   ├── app.py                  # Main dashboard application
+│   ├── state.py                # State management
+│   ├── components/             # UI component modules
+│   │   ├── __init__.py
+│   │   ├── header.py           # Header component
+│   │   ├── left_panel.py       # Left panel components
+│   │   ├── right_panel.py      # Right panel components
+│   │   ├── footer.py           # Footer component
+│   │   └── ai_components.py    # AI-specific UI components
+│   ├── navigation.py           # Keyboard handling
+│   └── utils.py                # Dashboard utilities
 ├── cli/
-│   └── dashboard_commands.py   # CLI command for dashboard
+│   └── dashboard_commands.py   # Enhanced CLI command
 └── utils/
     ├── editor.py               # External editor integration
-    └── container_health.py     # Container status checking
+    ├── ai_integration.py       # AI provider management
+    └── terminal.py             # Terminal size detection
 ```
 
 ---
 
 ## 🚀 Next Steps
 
-1. **Start Day 1**: Create service layer foundation and basic dashboard layout
-2. **Continuous Testing**: Test with real thesis thoughts throughout development
-3. **User Experience Focus**: Prioritize smooth, fast interactions for daily use
-4. **API Preparation**: Ensure every service call can become an HTTP request
-5. **Week 2 Readiness**: Complete Week 1 with zero breaking changes required for container transition
+1. **Phase 1 Start**: Implement split panel layout with static UI components
+2. **Iterative Development**: Test each phase thoroughly with real thesis thoughts
+3. **AI Integration Focus**: Ensure seamless integration with existing AI functionality
+4. **User Experience Priority**: Optimize for daily thesis productivity workflow
+5. **Container Readiness**: Maintain service layer abstraction for Week 2 transition
 
-This plan delivers immediate thesis productivity while building the foundation for a robust, containerized architecture that will serve ThinkFlow's long-term growth.
+This sophisticated dashboard will transform ThinkFlow into a professional thesis productivity workspace while maintaining architectural excellence for future containerized deployment.
