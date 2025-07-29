@@ -141,15 +141,15 @@ class RightPanelComponent:
                 # AI interaction entry
                 content.append(f"🤖 ", style="bold")
                 content.append(f"[{interaction.timestamp.strftime('%H:%M')}] ", style="dim")
-                content.append(f"{interaction.llm_model} • enhance\n", style="cyan")
+                content.append(f"{interaction.llm_model} • {interaction.prompt_template}\n", style="cyan")
                 
-                # Response preview
-                preview = interaction.response_text[:50] + "..." if len(interaction.response_text) > 50 else interaction.response_text
-                content.append(f"   \"{preview}\"\n", style="white")
+                # Full response text (no truncation)
+                response_lines = interaction.response_text.split('\n')
+                for line in response_lines:
+                    content.append(f"   {line}\n", style="white")
                 
                 # Action buttons
                 content.append("   ", style="dim")
-                content.append("[↕ Expand] ", style="cyan")
                 content.append("[Copy] ", style="green")
                 content.append("[Delete]\n", style="red")
                 

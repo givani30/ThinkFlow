@@ -50,9 +50,8 @@ def show_command(limit: int = 10, query: str = None):
                     for interaction in interactions:
                         interaction_time = interaction.timestamp.strftime("%H:%M")
                         content += f"[cyan]• {interaction.prompt_template}[/cyan] ({interaction_time})\n"
-                        # Truncate long responses
-                        response_preview = interaction.response_text[:100] + "..." if len(interaction.response_text) > 100 else interaction.response_text
-                        content += f"  {response_preview}\n"
+                        # Show full response text
+                        content += f"  {interaction.response_text}\n"
                 
                 console.print(Panel(content, title=panel_title, border_style="blue"))
                 console.print()  # Add spacing between thoughts
@@ -93,9 +92,8 @@ def today_command():
                     for interaction in interactions:
                         interaction_time = interaction.timestamp.strftime("%H:%M")
                         content += f"[cyan]• {interaction.prompt_template}[/cyan] ({interaction_time})\n"
-                        # Truncate long responses
-                        response_preview = interaction.response_text[:100] + "..." if len(interaction.response_text) > 100 else interaction.response_text
-                        content += f"  {response_preview}\n"
+                        # Show full response text
+                        content += f"  {interaction.response_text}\n"
                 
                 console.print(Panel(content, title=panel_title, border_style="green"))
                 console.print()  # Add spacing between thoughts
