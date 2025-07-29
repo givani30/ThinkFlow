@@ -336,8 +336,12 @@ class KeyboardHandler:
         state = self.app.state
         section_data = self.app.get_current_section_data()
         
+        # If current section is empty, try to move to a non-empty section
         if not section_data:
-            return True
+            if delta > 0:
+                return self._move_to_next_section_start()
+            else:
+                return self._move_to_previous_section_end()
         
         old_index = state.selected_index
         new_index = state.selected_index + delta
@@ -356,65 +360,113 @@ class KeyboardHandler:
             return True
     
     def _move_to_first(self) -> bool:
-        """Move selection to first item."""
+        """Move selection to first item in current or next non-empty section."""
         state = self.app.state
         section_data = self.app.get_current_section_data()
         
         if section_data:
             state.selected_index = 0
             state.detailed_thought = section_data[0]
+        else:
+            # Current section is empty, find first non-empty section
+            sections = ["today", "yesterday", "this_week", "older"]
+            for section in sections:
+                if state.dashboard_data:
+                    section_data = getattr(state.dashboard_data, section, [])
+                    if section_data:
+                        state.selected_section = section
+                        state.selected_index = 0
+                        state.detailed_thought = section_data[0]
+                        break
         return True
     
     def _move_to_last(self) -> bool:
-        """Move selection to last item."""
+        """Move selection to last item in current or last non-empty section."""
         state = self.app.state
         section_data = self.app.get_current_section_data()
         
         if section_data:
             state.selected_index = len(section_data) - 1
             state.detailed_thought = section_data[-1]
+        else:
+            # Current section is empty, find last non-empty section
+            sections = ["older", "this_week", "yesterday", "today"]  # Reverse order
+            for section in sections:
+                if state.dashboard_data:
+                    section_data = getattr(state.dashboard_data, section, [])
+                    if section_data:
+                        state.selected_section = section
+                        state.selected_index = len(section_data) - 1
+                        state.detailed_thought = section_data[-1]
+                        break
         return True
     
     def _switch_section(self, section: str) -> bool:
-        """Switch to different time section."""
+        """Switch to different time section, but only if it has data."""
         state = self.app.state
-        state.selected_section = section
-        state.selected_index = 0
         
-        # Update detailed thought
-        section_data = self.app.get_current_section_data()
-        if section_data:
-            state.detailed_thought = section_data[0]
+        # Check if target section has data
+        if state.dashboard_data:
+            section_data = getattr(state.dashboard_data, section, [])
+            if section_data:
+                # Section has data, switch to it
+                state.selected_section = section
+                state.selected_index = 0
+                state.detailed_thought = section_data[0]
+            else:
+                # Section is empty, find nearest non-empty section
+                sections = ["today", "yesterday", "this_week", "older"]
+                target_idx = sections.index(section) if section in sections else 0
+                
+                # Search outward from target section
+                for offset in range(1, len(sections)):
+                    # Check sections before and after target
+                    for direction in [-1, 1]:
+                        check_idx = target_idx + (offset * direction)
+                        if 0 <= check_idx < len(sections):
+                            check_section = sections[check_idx]
+                            check_data = getattr(state.dashboard_data, check_section, [])
+                            if check_data:
+                                state.selected_section = check_section
+                                state.selected_index = 0
+                                state.detailed_thought = check_data[0]
+                                return True
+                
+                # If no non-empty sections found, stay where we are
+                pass
         else:
+            # No dashboard data, just update section (will show empty)
+            state.selected_section = section
+            state.selected_index = 0
             state.detailed_thought = None
+            
         return True
     
     def _move_to_previous_section_end(self) -> bool:
-        """Move to the last item of the previous section."""
+        """Move to the last item of the previous non-empty section."""
         state = self.app.state
         sections = ["today", "yesterday", "this_week", "older"]
         
         try:
             current_idx = sections.index(state.selected_section)
-            if current_idx > 0:
-                # Move to previous section
-                prev_section = sections[current_idx - 1]
-                state.selected_section = prev_section
-                
-                # Get data for the previous section and move to last item
+            
+            # Look for previous non-empty section
+            for i in range(current_idx - 1, -1, -1):
+                prev_section = sections[i]
                 prev_data = getattr(state.dashboard_data, prev_section, [])
                 if prev_data:
+                    # Found non-empty section, move to it
+                    state.selected_section = prev_section
                     state.selected_index = len(prev_data) - 1
                     state.detailed_thought = prev_data[-1]
-                else:
-                    state.selected_index = 0
-                    state.detailed_thought = None
-            # If already at first section, stay at first item
-            else:
-                state.selected_index = 0
-                section_data = self.app.get_current_section_data()
-                if section_data:
-                    state.detailed_thought = section_data[0]
+                    return True
+            
+            # No previous non-empty section found, stay at first item of current section
+            state.selected_index = 0
+            section_data = self.app.get_current_section_data()
+            if section_data:
+                state.detailed_thought = section_data[0]
+                
         except ValueError:
             # If current section not found, just move to index 0
             state.selected_index = 0
@@ -422,30 +474,30 @@ class KeyboardHandler:
         return True
     
     def _move_to_next_section_start(self) -> bool:
-        """Move to the first item of the next section."""
+        """Move to the first item of the next non-empty section."""
         state = self.app.state
         sections = ["today", "yesterday", "this_week", "older"]
         
         try:
             current_idx = sections.index(state.selected_section)
-            if current_idx < len(sections) - 1:
-                # Move to next section
-                next_section = sections[current_idx + 1]
-                state.selected_section = next_section
-                state.selected_index = 0
-                
-                # Get data for the next section
+            
+            # Look for next non-empty section
+            for i in range(current_idx + 1, len(sections)):
+                next_section = sections[i]
                 next_data = getattr(state.dashboard_data, next_section, [])
                 if next_data:
+                    # Found non-empty section, move to it
+                    state.selected_section = next_section
+                    state.selected_index = 0
                     state.detailed_thought = next_data[0]
-                else:
-                    state.detailed_thought = None
-            # If already at last section, stay at last item
-            else:
-                section_data = self.app.get_current_section_data()
-                if section_data:
-                    state.selected_index = len(section_data) - 1
-                    state.detailed_thought = section_data[-1]
+                    return True
+            
+            # No next non-empty section found, stay at last item of current section
+            section_data = self.app.get_current_section_data()
+            if section_data:
+                state.selected_index = len(section_data) - 1
+                state.detailed_thought = section_data[-1]
+                
         except ValueError:
             # If current section not found, just move to index 0
             state.selected_index = 0
