@@ -3,7 +3,7 @@ name = "thinkflow"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.12"
 dependencies = [
     "faster-whisper>=1.1.1",
     "rich>=14.0.0",
@@ -26,6 +26,7 @@ dependencies = [
     "httpx>=0.28.1",
     "pytest-asyncio>=1.0.0",
     "plyer>=2.1.0",
+    "ctranslate2==4.4.0",
 ]
 
 [project.scripts]
@@ -33,7 +34,6 @@ thinkflow = "thinkflow.cli:app"
 
 [tool.uv]
 package=true
-extra-index-url = ["https://download.pytorch.org/whl/cu118"]
 
 [dependency-groups]
 dev = [
