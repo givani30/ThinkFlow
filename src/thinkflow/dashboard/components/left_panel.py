@@ -54,7 +54,7 @@ class LeftPanelComponent:
             # Show thoughts based on expand mode
             if section_key == state.selected_section or state.all_sections_expanded:
                 # Show expanded state
-                self._render_section_thoughts(content, section_data, state)
+                self._render_section_thoughts(content, section_data, state, section_key)
             else:
                 # Show collapsed state for other sections
                 if section_data:
@@ -70,7 +70,7 @@ class LeftPanelComponent:
             box=box.ROUNDED
         )
     
-    def _render_section_thoughts(self, content: Text, thoughts: list[ThoughtWithInteractions], state: DashboardState):
+    def _render_section_thoughts(self, content: Text, thoughts: list[ThoughtWithInteractions], state: DashboardState, section_key: str):
         """Render individual thoughts in the current section."""
         if not thoughts:
             content.append("  No thoughts in this section\n", style="dim")
@@ -78,7 +78,8 @@ class LeftPanelComponent:
         
         for i, thought_data in enumerate(thoughts):
             thought = thought_data.thought
-            is_selected = i == state.selected_index
+            # Only show selection in the currently selected section
+            is_selected = (section_key == state.selected_section) and (i == state.selected_index)
             
             # Selection marker and styling
             if is_selected:

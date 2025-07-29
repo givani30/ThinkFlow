@@ -5,6 +5,7 @@ Provides traditional voice recording with manual stop control and enhanced
 visual feedback using Rich components.
 """
 
+import time
 import wave
 from pathlib import Path
 from typing import Optional
