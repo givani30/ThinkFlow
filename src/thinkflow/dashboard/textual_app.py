@@ -69,7 +69,7 @@ class ThinkFlowApp(App):
             
         # Update browser
         browser = self.query_one("#thought_browser", ThoughtBrowser)
-        browser.update_thoughts(dashboard_data)
+        self.call_later(browser.update_thoughts, dashboard_data)
         
         # Update app title with thought count
         total_thoughts = (len(dashboard_data.today) + 

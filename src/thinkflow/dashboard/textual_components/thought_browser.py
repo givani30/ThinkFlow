@@ -73,24 +73,27 @@ class SectionListView(ListView):
         if self.highlighted_child is not None:
             self._handle_highlight(self.highlighted_child)
     
-    def update_thoughts(self, thoughts: list[ThoughtWithInteractions], filter_name: str = "all"):
-        """Update this section with thoughts."""
+    async def update_thoughts(self, thoughts: list[ThoughtWithInteractions], filter_name: str = "all"):
+        """Update this section with thoughts. Must be called after widget is mounted."""
         filtered_thoughts = self._filter_thoughts(thoughts, filter_name)
-        
+
         # Clear existing items
-        self.clear()
+        await self.clear()
         self._thought_items = []
-        
+
         # Add filtered thoughts
+        items = []
         for thought in filtered_thoughts:
             thought_item = self._create_thought_item(thought)
-            self.append(thought_item)
+            items.append(thought_item)
             self._thought_items.append((thought_item, thought))
-        
+        if items:
+            await self.extend(items)
+
         # TEMP DEBUG - notify if we added thoughts
         if filtered_thoughts:
             self.app.notify(f"Added {len(filtered_thoughts)} thoughts to {self.section_key}", timeout=1)
-        
+
         # Auto-select first item if this section gets focus
         if filtered_thoughts and len(self._thought_items) > 0:
             self.call_later(self._auto_select_first, filtered_thoughts[0])
@@ -146,80 +149,52 @@ class ThoughtBrowser(Vertical):
         self._sections = {}  # Store references to section ListViews
     
     def compose(self):
-        """Compose the collapsible sections."""
-        # Create collapsible sections for each time period  
-        sections_data = [
-            ("📅 TODAY", "today", True),
-            ("📅 YESTERDAY", "yesterday", True),
-            ("📅 THIS WEEK", "week", True),
-            ("📅 OLDER", "older", True)
-        ]
-        
-        for title, section_key, collapsed in sections_data:
-            section_listview = SectionListView(section_key, id=f"section_{section_key}")
-            self._sections[section_key] = section_listview
-            
-            yield Collapsible(
-                section_listview,
-                title=title,
-                collapsed=False
-            )
+        """Initial empty container for dynamic section mounting."""
+        yield Vertical(id="sections")
     
-    def update_thoughts(self, dashboard_data: DashboardData):
-        """Update with new dashboard data."""
+    async def update_thoughts(self, dashboard_data: DashboardData):
+        """Update with new dashboard data, dynamically mounting only non-empty sections."""
         self.dashboard_data = dashboard_data
-        self._update_sections()
-    
-    def _update_sections(self):
-        """Update all sections with new data."""
-        if not self.dashboard_data:
-            return
-        
-        # Update each section with its thoughts
+
+        # Remove all previous sections
+        sections_container = self.query_one("#sections")
+        for child in list(sections_container.children):
+            await child.remove()
+
+        self._sections = {}
         sections_data = [
             ("today", self.dashboard_data.today),
             ("yesterday", self.dashboard_data.yesterday),
-            ("week", self.dashboard_data.this_week),
+            ("this_week", self.dashboard_data.this_week),
             ("older", self.dashboard_data.older)
         ]
-        
-        first_non_empty_found = False
+
+        first_non_empty = True
+        title_map = {
+            "today": "📅 TODAY",
+            "yesterday": "📅 YESTERDAY",
+            "this_week": "📅 THIS WEEK",
+            "older": "📅 OLDER"
+        }
+
         for section_key, thoughts in sections_data:
-            # Use stored section reference instead of query_one
-            if section_key in self._sections:
-                section_listview = self._sections[section_key]
-                section_listview.update_thoughts(thoughts, self.current_filter)
-                
-                # Get filtered count for this section
-                filtered_count = len(section_listview._thought_items)
-                
-                # Update collapsible title with count and visibility
-                collapsible = section_listview.parent
-                if hasattr(collapsible, 'title'):
-                    title_map = {
-                        "today": "📅 TODAY",
-                        "yesterday": "📅 YESTERDAY", 
-                        "week": "📅 THIS WEEK",
-                        "older": "📅 OLDER"
-                    }
-                    base_title = title_map.get(section_key, section_key.upper())
-                    collapsible.title = f"{base_title} ({filtered_count})"
-                
-                if hasattr(collapsible, 'collapsed'):
-                    if filtered_count > 0:
-                        # Show section and expand first non-empty one
-                        collapsible.display = True
-                        if not first_non_empty_found:
-                            collapsible.collapsed = False  # Expand the section
-                            section_listview.focus()
-                            first_non_empty_found = True
-                            # Debug: confirm expansion
-                            self.app.notify(f"Expanded {section_key} section", timeout=1)
-                        else:
-                            collapsible.collapsed = True  # Keep others collapsed
-                    else:
-                        # Hide empty sections completely
-                        collapsible.display = False
+            if not thoughts:
+                continue
+            section_listview = SectionListView(section_key, id=f"section_{section_key}")
+            self._sections[section_key] = section_listview
+
+            collapsible = Collapsible(
+                section_listview,
+                title=f"{title_map[section_key]} ({len(thoughts)})",
+                collapsed=not first_non_empty
+            )
+            await sections_container.mount(collapsible)
+            await section_listview.update_thoughts(thoughts, str(self.current_filter))
+            first_non_empty = False
+    
+    def _update_sections(self):
+        """No-op: dynamic mounting now handled in update_thoughts."""
+        pass
     
     def watch_current_filter(self, filter_name: str) -> None:
         """React to filter changes."""
@@ -251,7 +226,7 @@ class ThoughtBrowser(Vertical):
     
     def action_section_week(self) -> None:
         """Jump to This Week section."""
-        self._focus_section("week")
+        self._focus_section("this_week")
     
     def action_section_older(self) -> None:
         """Jump to Older section."""
@@ -272,7 +247,7 @@ class ThoughtBrowser(Vertical):
     
     def _move_to_next_section(self, current_section: str) -> bool:
         """Move focus to the next non-empty section."""
-        section_order = ["today", "yesterday", "week", "older"]
+        section_order = ["today", "yesterday", "this_week", "older"]
         try:
             current_idx = section_order.index(current_section)
             for i in range(current_idx + 1, len(section_order)):
@@ -290,7 +265,7 @@ class ThoughtBrowser(Vertical):
     
     def _move_to_previous_section(self, current_section: str) -> bool:
         """Move focus to the previous non-empty section."""
-        section_order = ["today", "yesterday", "week", "older"]
+        section_order = ["today", "yesterday", "this_week", "older"]
         try:
             current_idx = section_order.index(current_section)
             for i in range(current_idx - 1, -1, -1):
