@@ -1,6 +1,6 @@
 /* ThinkFlow Dashboard Styles */
 
-/* Main layout structure */
+/* Main layout */
 #main {
     height: 1fr;
 }
@@ -17,109 +17,35 @@
     padding: 1;
 }
 
-#header {
-    height: 3;
-    padding: 0 2;
-}
+/* Header and Footer use Textual's native widgets */
 
-#footer {
-    height: 3;
-    padding: 0 2;
-}
-
-/* Thought browser styles */
-.thought-item {
-    height: 1;
-    padding: 0 1;
-    border: none;
-    margin: 0;
-}
-
-.thought-item:hover {
-    background: $panel;
-}
-
-.thought-item.-selected {
-    background: $panel;
-}
-
-/* Section headers in flat ListView structure */
+/* ListView styling */
 .section-header {
-    height: 1;
-    padding: 0 1;
-    border: none;
     background: transparent;
-    margin: 0;
 }
 
 .section-header-text {
     text-style: bold;
-}
-
-/* Filter styles */
-.filter-active {
-    background: $success;
-    color: $text;
-    text-style: bold;
-}
-
-.filter-modal {
-    background: $surface;
-    border: solid $primary;
-    padding: 2;
-}
-
-.filter-title {
-    text-style: bold;
     color: $primary;
-    text-align: center;
-    margin-bottom: 1;
 }
 
-/* Detail panel styles */
+.thought-item {
+    padding: 0 1;
+}
+
+/* Detail panel */
 .thought-content {
-    background: $surface;
-    border: solid $foreground-muted;
-    padding: 1;
     margin-bottom: 1;
-    height: auto;
-    min-height: 6;
 }
 
 .thought-metadata {
+    margin-bottom: 1;
+}
+
+.empty-state {
+    text-align: center;
     color: $foreground-muted;
-    margin-bottom: 1;
-}
-
-.ai-interaction {
-    margin: 1 0;
-    padding: 1;
-    border: solid $foreground-muted;
-    background: $panel;
-}
-
-.ai-interaction-header {
-    text-style: bold;
-    color: $success;
-    margin-bottom: 1;
-}
-
-.ai-response {
-    background: $surface;
-    padding: 1;
-    border: solid $foreground-muted;
-    margin: 1 0;
-}
-
-.ai-response-collapsed {
-    height: 3;
-    overflow: hidden;
-}
-
-.ai-response-expanded {
-    height: auto;
-    max-height: 20;
-    overflow: auto;
+    padding: 2;
 }
 
 /* Action buttons */
@@ -135,108 +61,18 @@
     min-width: 12;
 }
 
-.action-button:hover {
-    background: $primary;
-    color: $text;
-}
+/* Using native Header/Footer - no custom styles needed */
 
-/* Header layout */
-.header-content {
-    layout: horizontal;
-    align: center middle;
-    height: 100%;
-}
-
-.app-title {
-    text-style: bold;
-    color: $primary;
-    margin-right: 2;
-}
-
-.status-indicator {
-    color: $success;
-    margin-right: 2;
-}
-
-.search-box {
-    color: $foreground-muted;
-    margin-right: 2;
-}
-
-.filter-indicator {
-    color: $accent;
-}
-
-/* Footer layout */
-.footer-content {
-    layout: horizontal;
-    align: center middle;
-    height: 100%;
-}
-
-.shortcuts-text {
-    color: $foreground-muted;
-}
-
-/* List view customization */
-ListView {
-    background: transparent;
-}
-
-ListView > ListItem {
-    height: 3;
-    padding: 0 1;
-}
-
-ListView > ListItem:hover {
-    background: $boost;
-}
-
-ListView > ListItem.-highlight {
-    background: $accent;
-    color: $text;
-}
-
-/* Loading states */
-.loading {
-    text-align: center;
-    color: $foreground-muted;
-}
-
-/* Empty states */
-.empty-state {
-    text-align: center;
-    color: $foreground-muted;
+/* Filter modal */
+.filter-modal {
+    background: $surface;
+    border: solid $primary;
     padding: 2;
 }
 
-/* Modal dialog styles */
-ModalScreen {
-    align: center middle;
-}
-
-ModalScreen > Container {
-    width: 60;
-    height: 20;
-    background: $surface;
-    border: solid $primary;
-}
-
-/* Responsive adjustments for small terminals - handled in Python code */
-
-/* Focus indicators */
-*:focus {
-    border: solid $accent;
-}
-
-/* Scrollbar styling */
-ScrollView {
-    scrollbar-size: 1 1;
-    scrollbar-background: $panel;
-    scrollbar-color: $primary;
-}
-
-/* Text wrapping */
-.wrap-text {
-    text-wrap: wrap;
+.filter-title {
+    text-style: bold;
+    color: $primary;
+    text-align: center;
+    margin-bottom: 1;
 }

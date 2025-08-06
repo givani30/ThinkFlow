@@ -2,17 +2,13 @@
 Thought browser component for the left panel of the dashboard.
 """
 
-from textual.widgets import ListView, ListItem, Static, Label
+from textual.widgets import ListView, ListItem, Label, Collapsible
+from textual.containers import Vertical
 from textual.message import Message
-from textual.binding import Binding
 from textual.reactive import reactive
-from textual import events
-from rich.text import Text
-from datetime import datetime
 from typing import Optional
 
 from ...services import DashboardData, ThoughtWithInteractions
-from ...storage.models import Thought
 
 
 class ThoughtSelected(Message):
@@ -23,336 +19,290 @@ class ThoughtSelected(Message):
         super().__init__()
 
 
-class SectionHeader(ListItem):
-    """A section header item (non-selectable)."""
+class SectionListView(ListView):
+    """A ListView for a specific time section."""
     
-    def __init__(self, title: str, count: int, **kwargs):
-        self.section_title = title
-        self.count = count
+    def __init__(self, section_key: str, **kwargs):
         super().__init__(**kwargs)
-        self.classes = "section-header"
-        self.can_focus = False  # Make non-focusable
+        self.section_key = section_key
+        self._thought_items = []
     
-    def compose(self):
-        """Compose the section header."""
-        header_text = f"📅 {self.section_title.upper()} ({self.count})"
-        yield Label(header_text, classes="section-header-text")
-
-
-class ThoughtItem(ListItem):
-    """A single thought item in the browser."""
+    def on_list_item_highlighted(self, event: ListView.Highlighted) -> None:
+        """Handle item highlight changes - update right panel immediately."""
+        self._handle_highlight(event.item)
     
-    def __init__(self, thought: ThoughtWithInteractions, **kwargs):
-        self.thought = thought
-        super().__init__(**kwargs)
-        self.classes = "thought-item"
+    def on_list_item_selected(self, event: ListView.Selected) -> None:
+        """Handle item selection - switch focus to detail panel."""
+        detail_panel = self.app.query_one("#thought_detail")
+        if detail_panel:
+            detail_panel.focus()
     
-    def compose(self):
-        """Compose the thought item."""
-        # Format time - access through nested thought object
-        time_str = self.thought.thought.timestamp.strftime("%H:%M")
+    def _handle_highlight(self, item: ListItem) -> None:
+        """Handle highlighting of items - update right panel."""
+        for thought_item, thought in self._thought_items:
+            if thought_item is item:
+                self.post_message(ThoughtSelected(thought))
+                return
+    
+    def action_cursor_down(self) -> None:
+        """Move cursor down and update right panel."""
+        # If we're at the last item, try to move to next section
+        if self.index >= len(self.children) - 1:
+            browser = self.parent.parent  # Get ThoughtBrowser
+            if hasattr(browser, '_move_to_next_section'):
+                if browser._move_to_next_section(self.section_key):
+                    return  # Successfully moved to next section
         
-        # Source icon - access through nested thought object
-        icon = "🎤" if self.thought.thought.source == "voice" else "📝"
+        super().action_cursor_down()
+        self._update_selection_after_move()
+    
+    def action_cursor_up(self) -> None:
+        """Move cursor up and update right panel."""
+        # If we're at the first item, try to move to previous section
+        if self.index <= 0:
+            browser = self.parent.parent  # Get ThoughtBrowser
+            if hasattr(browser, '_move_to_previous_section'):
+                if browser._move_to_previous_section(self.section_key):
+                    return  # Successfully moved to previous section
         
-        # Content preview (40 chars max like in original) - access through nested thought object
-        content_preview = self.thought.thought.content[:40]
-        if len(self.thought.thought.content) > 40:
+        super().action_cursor_up()
+        self._update_selection_after_move()
+    
+    def _update_selection_after_move(self) -> None:
+        """Update right panel after cursor movement."""
+        if self.highlighted_child is not None:
+            self._handle_highlight(self.highlighted_child)
+    
+    def update_thoughts(self, thoughts: list[ThoughtWithInteractions], filter_name: str = "all"):
+        """Update this section with thoughts."""
+        filtered_thoughts = self._filter_thoughts(thoughts, filter_name)
+        
+        # Clear existing items
+        self.clear()
+        self._thought_items = []
+        
+        # Add filtered thoughts
+        for thought in filtered_thoughts:
+            thought_item = self._create_thought_item(thought)
+            self.append(thought_item)
+            self._thought_items.append((thought_item, thought))
+        
+        # TEMP DEBUG - notify if we added thoughts
+        if filtered_thoughts:
+            self.app.notify(f"Added {len(filtered_thoughts)} thoughts to {self.section_key}", timeout=1)
+        
+        # Auto-select first item if this section gets focus
+        if filtered_thoughts and len(self._thought_items) > 0:
+            self.call_later(self._auto_select_first, filtered_thoughts[0])
+    
+    def _auto_select_first(self, thought: ThoughtWithInteractions) -> None:
+        """Auto-select the first thought if this section has focus."""
+        if self.has_focus and len(self._thought_items) > 0:
+            self.index = 0
+            self.post_message(ThoughtSelected(thought))
+    
+    def _create_thought_item(self, thought: ThoughtWithInteractions) -> ListItem:
+        """Create a ListItem for a thought."""
+        time_str = thought.thought.timestamp.strftime("%H:%M")
+        icon = "🎤" if thought.thought.source == "voice" else "📝"
+        content_preview = thought.thought.content[:40]
+        if len(thought.thought.content) > 40:
             content_preview += "..."
         
-        yield Label(f"[{time_str}] {icon} {content_preview}")
+        display_text = f"[{time_str}] {icon} {content_preview}"
+        
+        return ListItem(
+            Label(display_text),
+            classes="thought-item"
+        )
     
-    def on_click(self) -> None:
-        """Handle mouse clicks on thought items."""
-        # Post the selection message when clicked
-        self.post_message(ThoughtSelected(self.thought))
+    def _filter_thoughts(self, thoughts: list[ThoughtWithInteractions], filter_name: str) -> list[ThoughtWithInteractions]:
+        """Filter thoughts based on current filter."""
+        if filter_name == "all":
+            return thoughts
+        elif filter_name == "voice":
+            return [t for t in thoughts if t.thought.source == "voice"]
+        elif filter_name == "text":
+            return [t for t in thoughts if t.thought.source == "text"]
+        else:
+            return thoughts
 
 
-class ThoughtBrowser(ListView):
+class ThoughtBrowser(Vertical):
     """Left panel: browsable list of thoughts organized by time."""
     
     BINDINGS = [
-        Binding("j,down", "cursor_down", "Next", show=False),
-        Binding("k,up", "cursor_up", "Previous", show=False), 
-        Binding("1", "section_today", "Today", show=False),
-        Binding("2", "section_yesterday", "Yesterday", show=False),
-        Binding("3", "section_week", "This Week", show=False),
-        Binding("4", "section_older", "Older", show=False),
-        Binding("space", "toggle_expand_all", "Expand All", show=False),
-        Binding("enter", "select_thought", "Select", show=False),
+        ("1", "section_today", "Today"),
+        ("2", "section_yesterday", "Yesterday"),
+        ("3", "section_week", "This Week"),
+        ("4", "section_older", "Older"),
+        ("space", "toggle_expand_all", "Expand All"),
     ]
     
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.dashboard_data: Optional[DashboardData] = None
         self.current_filter = reactive("all")
-        self.section_headers = []  # Track section header positions
-        self.current_section = reactive("Today")  # Track which section we're in
-        self.all_expanded = reactive(False)  # Start with only current section expanded
+        self._sections = {}  # Store references to section ListViews
+    
+    def compose(self):
+        """Compose the collapsible sections."""
+        # Create collapsible sections for each time period  
+        sections_data = [
+            ("📅 TODAY", "today", True),
+            ("📅 YESTERDAY", "yesterday", True),
+            ("📅 THIS WEEK", "week", True),
+            ("📅 OLDER", "older", True)
+        ]
+        
+        for title, section_key, collapsed in sections_data:
+            section_listview = SectionListView(section_key, id=f"section_{section_key}")
+            self._sections[section_key] = section_listview
+            
+            yield Collapsible(
+                section_listview,
+                title=title,
+                collapsed=False
+            )
     
     def update_thoughts(self, dashboard_data: DashboardData):
         """Update with new dashboard data."""
         self.dashboard_data = dashboard_data
-        self.refresh_display()
+        self._update_sections()
     
-    def refresh_display(self):
-        """Refresh the thought display based on current filter."""
+    def _update_sections(self):
+        """Update all sections with new data."""
         if not self.dashboard_data:
             return
         
-        # Clear existing items
-        self.clear()
-        self.section_headers = []
-        
-        # Create time-based sections (reuse existing logic)
+        # Update each section with its thoughts
         sections_data = [
-            ("Today", self.dashboard_data.today),
-            ("Yesterday", self.dashboard_data.yesterday), 
-            ("This Week", self.dashboard_data.this_week),
-            ("Older", self.dashboard_data.older)
+            ("today", self.dashboard_data.today),
+            ("yesterday", self.dashboard_data.yesterday),
+            ("week", self.dashboard_data.this_week),
+            ("older", self.dashboard_data.older)
         ]
         
-        # If current section has no thoughts, find the first non-empty section
-        current_has_thoughts = False
-        for title, thoughts in sections_data:
-            if title == self.current_section and thoughts:
-                current_has_thoughts = True
-                break
-        
-        if not current_has_thoughts:
-            # Find first non-empty section
-            for title, thoughts in sections_data:
-                if thoughts:
-                    self.current_section = title
-                    break
-        
-        # Filter and add items in flat structure
-        first_thought_added = False
-        auto_select_needed = len(self._nodes) == 0  # Only auto-select if list was empty
-        
-        for title, thoughts in sections_data:
-            if thoughts:  # Only show non-empty sections
-                filtered_thoughts = self._filter_thoughts(thoughts)
-                if filtered_thoughts:
-                    # Add section header
-                    header = SectionHeader(title, len(filtered_thoughts))
-                    self.append(header)
-                    self.section_headers.append((title, len(self._nodes) - 1))  # Track position
-                    
-                    # Add thought items - show if all expanded OR this is the current section
-                    if self.all_expanded or title == self.current_section:
-                        for thought in filtered_thoughts:
-                            thought_item = ThoughtItem(thought)
-                            self.append(thought_item)
-                            # Auto-select first thought only if we need to and none has been added yet
-                            if not first_thought_added and auto_select_needed:
-                                first_thought_added = True
-                                # Set index to this item and post selection message
-                                self.set_timer(0.1, lambda t=thought: self._auto_select_first(t))
-                    # If collapsed, show a placeholder indicating hidden thoughts
-                    elif not self.all_expanded and title != self.current_section:
-                        # Don't add individual thoughts, just the header shows count
-                        pass
+        first_non_empty_found = False
+        for section_key, thoughts in sections_data:
+            # Use stored section reference instead of query_one
+            if section_key in self._sections:
+                section_listview = self._sections[section_key]
+                section_listview.update_thoughts(thoughts, self.current_filter)
+                
+                # Get filtered count for this section
+                filtered_count = len(section_listview._thought_items)
+                
+                # Update collapsible title with count and visibility
+                collapsible = section_listview.parent
+                if hasattr(collapsible, 'title'):
+                    title_map = {
+                        "today": "📅 TODAY",
+                        "yesterday": "📅 YESTERDAY", 
+                        "week": "📅 THIS WEEK",
+                        "older": "📅 OLDER"
+                    }
+                    base_title = title_map.get(section_key, section_key.upper())
+                    collapsible.title = f"{base_title} ({filtered_count})"
+                
+                if hasattr(collapsible, 'collapsed'):
+                    if filtered_count > 0:
+                        # Show section and expand first non-empty one
+                        collapsible.display = True
+                        if not first_non_empty_found:
+                            collapsible.collapsed = False  # Expand the section
+                            section_listview.focus()
+                            first_non_empty_found = True
+                            # Debug: confirm expansion
+                            self.app.notify(f"Expanded {section_key} section", timeout=1)
+                        else:
+                            collapsible.collapsed = True  # Keep others collapsed
+                    else:
+                        # Hide empty sections completely
+                        collapsible.display = False
     
-    def _filter_thoughts(self, thoughts: list[ThoughtWithInteractions]) -> list[ThoughtWithInteractions]:
-        """Filter thoughts based on current filter."""
-        if self.current_filter == "all":
-            return thoughts
-        elif self.current_filter == "unprocessed":
-            # For Phase 1, just return all - filtering logic to be implemented later
-            return thoughts  
-        elif self.current_filter == "voice":
-            return [t for t in thoughts if t.thought.source == "voice"]
-        elif self.current_filter == "text":
-            return [t for t in thoughts if t.thought.source == "text"]
-        else:
-            return thoughts
+    def watch_current_filter(self, filter_name: str) -> None:
+        """React to filter changes."""
+        if self.dashboard_data:
+            self._update_sections()
     
     def set_filter(self, filter_name: str):
         """Set the current filter and refresh display."""
         self.current_filter = filter_name
-        self.refresh_display()
-    
-    def on_list_item_selected(self, event: ListView.Selected) -> None:
-        """Handle item selection."""
-        # Only handle ThoughtItem selections, ignore SectionHeader
-        if isinstance(event.item, ThoughtItem):
-            # Update which section this thought belongs to
-            self._detect_current_section_from_thought(event.item.thought)
-            self.post_message(ThoughtSelected(event.item.thought))
-    
-    def on_list_item_highlighted(self, event: ListView.Highlighted) -> None:
-        """Handle item highlight changes - update right panel."""
-        # Only handle ThoughtItem highlights, ignore SectionHeader
-        if isinstance(event.item, ThoughtItem):
-            # Update which section this thought belongs to
-            self._detect_current_section_from_thought(event.item.thought)
-            self.post_message(ThoughtSelected(event.item.thought))
-    
-    def action_cursor_down(self) -> None:
-        """Override cursor down to ensure right panel updates."""
-        if self._nodes:  # Ensure there are nodes before navigating
-            super().action_cursor_down()
-            self._send_current_selection()
-    
-    def action_cursor_up(self) -> None:
-        """Override cursor up to ensure right panel updates."""
-        if self._nodes:  # Ensure there are nodes before navigating
-            super().action_cursor_up()
-            self._send_current_selection()
-    
-    def _send_current_selection(self) -> None:
-        """Send selection message for current highlighted item."""
-        if self.highlighted_child and isinstance(self.highlighted_child, ThoughtItem):
-            self.post_message(ThoughtSelected(self.highlighted_child.thought))
-    
-    def action_select_thought(self) -> None:
-        """Select the currently highlighted thought."""
-        if self.highlighted_child and isinstance(self.highlighted_child, ThoughtItem):
-            thought = self.highlighted_child.thought
-            self.post_message(ThoughtSelected(thought))
-    
-    def action_section_today(self) -> None:
-        """Jump to Today section."""
-        self._jump_to_section("Today")
-    
-    def action_section_yesterday(self) -> None:
-        """Jump to Yesterday section."""
-        self._jump_to_section("Yesterday")
-    
-    def action_section_week(self) -> None:
-        """Jump to This Week section."""
-        self._jump_to_section("This Week")
-    
-    def action_section_older(self) -> None:
-        """Jump to Older section."""
-        self._jump_to_section("Older")
-    
-    def _jump_to_section(self, section_name: str):
-        """Jump to a specific section."""
-        # Always set current section (this determines which section stays expanded)
-        if self.current_section != section_name:
-            self.current_section = section_name
-            self.refresh_display()
-        
-        # Find and jump to the section
-        for title, position in self.section_headers:
-            if title == section_name:
-                # Jump to first thought after the header (position + 1)
-                if position + 1 < len(self._nodes):
-                    self.index = position + 1
-                break
-    
-    def _set_current_section_from_thought(self, thought: ThoughtWithInteractions) -> None:
-        """Set current_section based on which section this thought belongs to."""
-        if not self.dashboard_data:
-            return
-            
-        # Check which section this thought belongs to
-        if thought in self.dashboard_data.today:
-            self.current_section = "Today"
-        elif thought in self.dashboard_data.yesterday:
-            self.current_section = "Yesterday"  
-        elif thought in self.dashboard_data.this_week:
-            self.current_section = "This Week"
-        elif thought in self.dashboard_data.older:
-            self.current_section = "Older"
-
-    def _detect_current_section_from_thought(self, thought: ThoughtWithInteractions) -> None:
-        """Detect which section a thought belongs to and update current_section."""
-        if not self.dashboard_data or self.all_expanded:
-            return
-            
-        # Check which section this thought belongs to
-        new_section = None
-        if thought in self.dashboard_data.today:
-            new_section = "Today"
-        elif thought in self.dashboard_data.yesterday:
-            new_section = "Yesterday"  
-        elif thought in self.dashboard_data.this_week:
-            new_section = "This Week"
-        elif thought in self.dashboard_data.older:
-            new_section = "Older"
-            
-        # If section changed and we're in collapsed mode, refresh to show only new section
-        if new_section and new_section != self.current_section and not self.all_expanded:
-            # Store current thought before changing sections
-            current_thought = thought
-            self.current_section = new_section
-            self.refresh_display()
-            # Restore selection to the same thought
-            self.call_after_refresh(self._restore_selection_after_refresh, current_thought)
     
     def action_toggle_expand_all(self) -> None:
         """Toggle expand/collapse all sections."""
-        # Store the currently selected thought ID
-        selected_thought_id = None
-        
-        if self.highlighted_child and isinstance(self.highlighted_child, ThoughtItem):
-            selected_thought_id = self.highlighted_child.thought.thought.id
+        # Get all collapsible widgets and toggle them
+        collapsibles = self.query(Collapsible)
+        if collapsibles:
+            # Check if all are expanded
+            all_expanded = all(not c.collapsed for c in collapsibles)
+            # Toggle all to opposite state
+            for collapsible in collapsibles:
+                collapsible.collapsed = all_expanded
+    
+    def action_section_today(self) -> None:
+        """Jump to Today section."""
+        self._focus_section("today")
+    
+    def action_section_yesterday(self) -> None:
+        """Jump to Yesterday section."""
+        self._focus_section("yesterday")
+    
+    def action_section_week(self) -> None:
+        """Jump to This Week section."""
+        self._focus_section("week")
+    
+    def action_section_older(self) -> None:
+        """Jump to Older section."""
+        self._focus_section("older")
+    
+    def _focus_section(self, section_key: str):
+        """Focus a specific section and expand it if needed."""
+        if section_key in self._sections:
+            section_listview = self._sections[section_key]
+            collapsible = section_listview.parent
             
-            # When collapsing, set current_section to whichever section this thought belongs to
-            if self.all_expanded:  # Currently expanded, about to collapse, so detect the section
-                self._set_current_section_from_thought(self.highlighted_child.thought)
-        
-        # Toggle the expansion state
-        self.all_expanded = not self.all_expanded
-        
-        # Refresh display with new expansion state
-        self.refresh_display()
-        
-        # Try to restore selection to same thought
-        if selected_thought_id:
-            # Use call_after_refresh to ensure ListView is fully updated
-            self.call_after_refresh(self._restore_to_thought_id, selected_thought_id)
-        else:
-            # If no specific thought to restore, select first available thought
-            self.call_after_refresh(lambda: self._auto_select_first_available())
+            # Expand the section if collapsed
+            if hasattr(collapsible, 'collapsed'):
+                collapsible.collapsed = False
+            
+            # Focus the section
+            section_listview.focus()
     
-    def _auto_select_first(self, thought: ThoughtWithInteractions) -> None:
-        """Auto-select the first thought by setting ListView index."""
-        # Find the first ThoughtItem and set it as selected
-        for i, item in enumerate(self._nodes):
-            if isinstance(item, ThoughtItem):
-                self.index = i
-                # This should trigger the highlight event, but let's also send message directly
-                self.post_message(ThoughtSelected(thought))
-                break
+    def _move_to_next_section(self, current_section: str) -> bool:
+        """Move focus to the next non-empty section."""
+        section_order = ["today", "yesterday", "week", "older"]
+        try:
+            current_idx = section_order.index(current_section)
+            for i in range(current_idx + 1, len(section_order)):
+                next_section = section_order[i]
+                if (next_section in self._sections and 
+                    len(self._sections[next_section]._thought_items) > 0):
+                    # Expand and focus the next section
+                    self._focus_section(next_section)
+                    # Set cursor to first item
+                    self._sections[next_section].index = 0
+                    return True
+        except ValueError:
+            pass
+        return False
     
-    def _restore_selection_after_refresh(self, target_thought: ThoughtWithInteractions) -> None:
-        """Restore selection to a specific thought after refresh."""
-        self._restore_to_thought_id(target_thought.thought.id)
-    
-    def _auto_select_first_available(self) -> None:
-        """Select the first available thought item."""
-        for i, item in enumerate(self._nodes):
-            if isinstance(item, ThoughtItem):
-                self.index = i
-                # Ensure the selection message is sent to update right panel
-                self.post_message(ThoughtSelected(item.thought))
-                break
-    
-    def _restore_to_thought_id(self, thought_id: str) -> None:
-        """Restore selection to a thought by its ID."""
-        for i, item in enumerate(self._nodes):
-            if isinstance(item, ThoughtItem):
-                if item.thought.thought.id == thought_id:
-                    # Set the index and force ListView to update its state
-                    self.index = i
-                    # Ensure the highlighting is properly applied
-                    self.call_after_refresh(self._validate_and_send_selection, thought_id)
-                    return
-        # If not found, select first available
-        self._auto_select_first_available()
-    
-    def _validate_and_send_selection(self, expected_thought_id: str) -> None:
-        """Validate selection and send message after restoration."""
-        # Verify we have the correct thought selected
-        if (self.highlighted_child and 
-            isinstance(self.highlighted_child, ThoughtItem) and 
-            self.highlighted_child.thought.thought.id == expected_thought_id):
-            # Send selection message to update right panel
-            self.post_message(ThoughtSelected(self.highlighted_child.thought))
-        else:
-            # If validation fails, try to restore again or fallback
-            self._auto_select_first_available()
+    def _move_to_previous_section(self, current_section: str) -> bool:
+        """Move focus to the previous non-empty section."""
+        section_order = ["today", "yesterday", "week", "older"]
+        try:
+            current_idx = section_order.index(current_section)
+            for i in range(current_idx - 1, -1, -1):
+                prev_section = section_order[i]
+                if (prev_section in self._sections and 
+                    len(self._sections[prev_section]._thought_items) > 0):
+                    # Expand and focus the previous section
+                    self._focus_section(prev_section)
+                    # Set cursor to last item
+                    prev_listview = self._sections[prev_section]
+                    prev_listview.index = len(prev_listview.children) - 1
+                    return True
+        except ValueError:
+            pass
+        return False

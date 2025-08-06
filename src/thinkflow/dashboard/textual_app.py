@@ -1,35 +1,22 @@
 """
 Textual-based ThinkFlow dashboard application.
 
-This module provides the main dashboard application using Textual's reactive framework,
-replacing the Rich-based manual implementation with a more maintainable and feature-rich solution.
+A clean, reactive implementation of the ThinkFlow dashboard using Textual's built-in functionality.
 """
 
 from textual.app import App, ComposeResult
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal
 from textual.widgets import Header, Footer
-from textual.binding import Binding
-from textual.message import Message
 from textual.reactive import reactive
+from typing import Optional
 
 from .textual_components import (
     ThoughtBrowser, 
     ThoughtDetail, 
-    FilterModal,
-    ThinkFlowHeader,
-    ThinkFlowFooter
+    FilterModal
 )
 from .textual_components.thought_browser import ThoughtSelected
 from ..services import get_thought_service_cached, DashboardData
-from .state import DashboardState
-
-
-class FilterChanged(Message):
-    """Message sent when filter selection changes."""
-    
-    def __init__(self, filter_name: str) -> None:
-        self.filter_name = filter_name
-        super().__init__()
 
 
 class ThinkFlowApp(App):
@@ -38,22 +25,21 @@ class ThinkFlowApp(App):
     CSS_PATH = "thinkflow.tcss"
     
     BINDINGS = [
-        Binding("q", "quit", "Quit"),
-        Binding("tab", "focus_next", "Switch Panel"),  
-        Binding("shift+tab", "focus_previous", "Switch Panel"),
-        Binding("r", "refresh", "Refresh"),
-        Binding("f", "toggle_filter", "Filter"),
-        Binding("question_mark", "help", "Help"),
+        ("q", "quit", "Quit"),
+        ("tab", "focus_next", "Switch Panel"),  
+        ("shift+tab", "focus_previous", "Switch Panel"),
+        ("r", "refresh", "Refresh"),
+        ("f", "toggle_filter", "Filter"),
+        ("question_mark", "help", "Help"),
     ]
     
-    # Reactive state
+    # Reactive state - let Textual manage this
     current_filter = reactive("all")
+    dashboard_data = reactive(None)
     
     def __init__(self):
         super().__init__()
-        self.state = DashboardState()
         self._thought_service = None
-        self.dashboard_data = None
     
     @property 
     def thought_service(self):
@@ -64,64 +50,57 @@ class ThinkFlowApp(App):
     
     def compose(self) -> ComposeResult:
         """Create the dashboard layout."""
-        yield ThinkFlowHeader(id="header")
+        yield Header()
         
         with Horizontal(id="main"):
             yield ThoughtBrowser(id="thought_browser")
             yield ThoughtDetail(id="thought_detail") 
             
-        yield ThinkFlowFooter(id="footer")
+        yield Footer()
     
     def on_mount(self) -> None:
         """Initialize the dashboard."""
         self.load_thoughts()
     
+    def watch_dashboard_data(self, dashboard_data: Optional[DashboardData]) -> None:
+        """React to dashboard data changes."""
+        if dashboard_data is None:
+            return
+            
+        # Update browser
+        browser = self.query_one("#thought_browser", ThoughtBrowser)
+        browser.update_thoughts(dashboard_data)
+        
+        # Update app title with thought count
+        total_thoughts = (len(dashboard_data.today) + 
+                         len(dashboard_data.yesterday) +
+                         len(dashboard_data.this_week) + 
+                         len(dashboard_data.older))
+        
+        self.title = f"ThinkFlow Dashboard ({total_thoughts} thoughts)"
+        self.sub_title = f"Filter: {self.current_filter.title()}"
+    
+    def watch_current_filter(self, filter_name: str) -> None:
+        """React to filter changes."""
+        # Update browser filter
+        browser = self.query_one("#thought_browser", ThoughtBrowser)
+        browser.set_filter(filter_name)
+        
+        # Update subtitle
+        self.sub_title = f"Filter: {filter_name.title()}"
+    
     def load_thoughts(self) -> None:
         """Load thoughts from service."""
         try:
             self.dashboard_data = self.thought_service.get_dashboard_data()
-            browser = self.query_one("#thought_browser", ThoughtBrowser)
-            browser.update_thoughts(self.dashboard_data)
-            
-            # Update header with thought count
-            header = self.query_one("#header", ThinkFlowHeader)
-            total_thoughts = (len(self.dashboard_data.today) + 
-                            len(self.dashboard_data.yesterday) +
-                            len(self.dashboard_data.this_week) + 
-                            len(self.dashboard_data.older))
-            header.update_status(total_thoughts, self.current_filter.title())
-            
         except Exception as e:
             self.notify(f"Error loading thoughts: {e}", severity="error")
     
     def on_thought_selected(self, message: ThoughtSelected) -> None:
         """Handle thought selection from browser."""
-        # Get the thought ID from the ThoughtWithInteractions
-        self.state.selected_thought_id = message.thought.thought.id
-        
-        # Update detail panel with the full thought data
+        # Update detail panel with the selected thought
         detail = self.query_one("#thought_detail", ThoughtDetail)
         detail.on_thought_selected(message)
-    
-    def on_filter_changed(self, message: FilterChanged) -> None:
-        """Handle filter changes."""
-        self.current_filter = message.filter_name
-        
-        # Update header
-        header = self.query_one("#header", ThinkFlowHeader)
-        total_thoughts = self._get_total_thought_count()
-        header.update_status(total_thoughts, self.current_filter.title())
-        
-        self.notify(f"Filter: {message.filter_name.title()}")
-    
-    def _get_total_thought_count(self) -> int:
-        """Get total thought count from current data."""
-        if not self.dashboard_data:
-            return 0
-        return (len(self.dashboard_data.today) + 
-                len(self.dashboard_data.yesterday) +
-                len(self.dashboard_data.this_week) + 
-                len(self.dashboard_data.older))
     
     def action_refresh(self) -> None:
         """Refresh dashboard data."""
@@ -132,9 +111,8 @@ class ThinkFlowApp(App):
         """Show filter modal."""
         def handle_filter_result(filter_name: str | None):
             if filter_name:
-                browser = self.query_one("#thought_browser", ThoughtBrowser)
-                browser.set_filter(filter_name)
-                self.post_message(FilterChanged(filter_name))
+                self.current_filter = filter_name
+                self.notify(f"Filter: {filter_name.title()}")
         
         self.push_screen(FilterModal(), handle_filter_result)
     

@@ -3,15 +3,11 @@ Thought detail component for the right panel of the dashboard.
 """
 
 from textual.containers import Vertical, Container, Horizontal
-from textual.widgets import Static, Label, Button
-from textual.message import Message
-from textual.binding import Binding
-from rich.text import Text
+from textual.widgets import Static, Button
+from textual.reactive import reactive
 from rich.panel import Panel
-from rich.console import RenderableType
 from typing import Optional
 
-from ...storage.models import Thought
 from ...services import ThoughtWithInteractions
 from .thought_browser import ThoughtSelected
 
@@ -20,16 +16,14 @@ class ThoughtDetail(Vertical):
     """Right panel: detailed view of selected thought."""
     
     BINDINGS = [
-        Binding("d", "delete_thought", "Delete", show=False),
-        Binding("e", "edit_thought", "Edit", show=False), 
-        Binding("t", "manage_tags", "Tags", show=False),
-        Binding("x", "export_thought", "Export", show=False),
+        ("d", "delete_thought", "Delete"),
+        ("e", "edit_thought", "Edit"), 
+        ("t", "manage_tags", "Tags"),
+        ("x", "export_thought", "Export"),
     ]
     
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.current_thought: Optional[ThoughtWithInteractions] = None
-        self.current_thought_content = ""
+    # Reactive state
+    current_thought = reactive(None)
     
     def compose(self):
         """Compose the detail panel."""
@@ -51,56 +45,36 @@ class ThoughtDetail(Vertical):
     def on_thought_selected(self, message: ThoughtSelected) -> None:
         """Handle thought selection from browser."""
         self.current_thought = message.thought
-        self.current_thought_content = message.thought.thought.content
-        self.update_display()
     
-    def update_thought(self, thought_id: str, thought_content: str):
-        """Update the detail view with current thought (for external calls)."""
-        self.current_thought_content = thought_content
-        self.update_display()
-    
-    def update_display(self) -> None:
-        """Update the detail view with current thought."""
-        if not self.current_thought:
+    def watch_current_thought(self, thought: Optional[ThoughtWithInteractions]) -> None:
+        """React to thought changes."""
+        if not thought:
+            # Show empty state
+            self.query_one("#thought_content", Static).update("Select a thought to view details")
+            self.query_one("#thought_metadata", Static).update("")
+            self.query_one("#related_thoughts", Static).update("")
+            self.query_one("#ai_interactions", Static).update("")
             return
             
-        thought_with_interactions = self.current_thought
-        thought = thought_with_interactions.thought  # Access nested thought
-        
-        # Update content display
-        content_widget = self.query_one("#thought_content", Static)
+        # Update all sections
+        self._update_content(thought)
+        self._update_metadata(thought) 
+        self._update_related_thoughts()
+        self._update_ai_interactions()
+    
+    def _update_content(self, thought_with_interactions: ThoughtWithInteractions) -> None:
+        """Update the main content display."""
+        thought = thought_with_interactions.thought
         content_panel = Panel(
             thought.content,
             title="💭 Content",
             border_style="blue"
         )
-        content_widget.update(content_panel)
-        
-        # Update metadata
-        metadata_widget = self.query_one("#thought_metadata", Static)
-        metadata_text = self._format_metadata(thought)
-        metadata_widget.update(metadata_text)
-        
-        # Update related thoughts (Phase 1: show placeholder)
-        related_widget = self.query_one("#related_thoughts", Static)
-        related_panel = Panel(
-            "🔗 Related thoughts (2):\n• [Yesterday] advisor feedback on ch2\n• [Monday] methodology approach",
-            title="Related Thoughts",
-            border_style="green"
-        )
-        related_widget.update(related_panel)
-        
-        # Update AI interactions (Phase 1: show placeholder)  
-        ai_widget = self.query_one("#ai_interactions", Static)
-        ai_panel = Panel(
-            self._format_mock_ai_interactions(),
-            title="🤖 AI History",
-            border_style="yellow"
-        )
-        ai_widget.update(ai_panel)
+        self.query_one("#thought_content", Static).update(content_panel)
     
-    def _format_metadata(self, thought) -> RenderableType:
-        """Format metadata display."""
+    def _update_metadata(self, thought_with_interactions: ThoughtWithInteractions) -> None:
+        """Update the metadata display."""
+        thought = thought_with_interactions.thought
         source_icon = "🎤" if thought.source == "voice" else "📝"
         timestamp = thought.timestamp.strftime("%Y-%m-%d %H:%M")
         char_count = len(thought.content)
@@ -113,15 +87,25 @@ class ThoughtDetail(Vertical):
             f"🔄 Updated: Just now"
         )
         
-        return Panel(
+        metadata_panel = Panel(
             metadata_text,
             title="Metadata",
             border_style="cyan"
         )
+        self.query_one("#thought_metadata", Static).update(metadata_panel)
     
-    def _format_mock_ai_interactions(self) -> str:
-        """Format mock AI interactions for Phase 1."""
-        return (
+    def _update_related_thoughts(self) -> None:
+        """Update related thoughts display (placeholder for now)."""
+        related_panel = Panel(
+            "🔗 Related thoughts (2):\n• [Yesterday] advisor feedback on ch2\n• [Monday] methodology approach",
+            title="Related Thoughts",
+            border_style="green"
+        )
+        self.query_one("#related_thoughts", Static).update(related_panel)
+    
+    def _update_ai_interactions(self) -> None:
+        """Update AI interactions display (placeholder for now)."""
+        ai_content = (
             "🤖 [11:35] gemini • enhance\n"
             '    "Added structure and actionable steps for..."\n'
             "    [↕ Expand] [Copy] [Delete]\n\n"
@@ -129,6 +113,12 @@ class ThoughtDetail(Vertical):
             '    "Consider APA vs IEEE formatting standards..."\n'
             "    [↕ Expand] [Copy] [Delete]"
         )
+        ai_panel = Panel(
+            ai_content,
+            title="🤖 AI History",
+            border_style="yellow"
+        )
+        self.query_one("#ai_interactions", Static).update(ai_panel)
     
     def on_button_pressed(self, event: Button.Pressed) -> None:
         """Handle button presses."""
@@ -144,31 +134,27 @@ class ThoughtDetail(Vertical):
     def action_delete_thought(self) -> None:
         """Delete the current thought."""
         if self.current_thought:
-            # TODO: Implement delete with confirmation in Phase 2
-            self.app.notify(f"Delete functionality coming in Phase 2", severity="warning")
+            self.app.notify("Delete functionality coming in Phase 2", severity="warning")
         else:
             self.app.notify("No thought selected", severity="error")
     
     def action_edit_thought(self) -> None:
         """Edit the current thought."""
         if self.current_thought:
-            # TODO: Implement edit functionality in Phase 2
-            self.app.notify(f"Edit functionality coming in Phase 2", severity="warning")
+            self.app.notify("Edit functionality coming in Phase 2", severity="warning")
         else:
             self.app.notify("No thought selected", severity="error")
     
     def action_export_thought(self) -> None:
         """Export the current thought."""
         if self.current_thought:
-            # TODO: Implement export functionality in Phase 2
-            self.app.notify(f"Export functionality coming in Phase 2", severity="warning")
+            self.app.notify("Export functionality coming in Phase 2", severity="warning")
         else:
             self.app.notify("No thought selected", severity="error")
     
     def action_manage_tags(self) -> None:
         """Manage tags for the current thought."""
         if self.current_thought:
-            # TODO: Implement tag management in Phase 2
-            self.app.notify(f"Tag management coming in Phase 2", severity="warning")
+            self.app.notify("Tag management coming in Phase 2", severity="warning")
         else:
             self.app.notify("No thought selected", severity="error")
