@@ -7,55 +7,53 @@
 
 #thought_browser {
     width: 60%;
-    border: solid $primary;
+    border: solid $foreground-muted;
     padding: 1;
 }
 
 #thought_detail {
     width: 40%; 
-    border: solid $secondary;
+    border: solid $foreground-muted;
     padding: 1;
 }
 
 #header {
     height: 3;
-    background: $boost;
     padding: 0 2;
 }
 
 #footer {
     height: 3;
-    background: $boost;
     padding: 0 2;
 }
 
 /* Thought browser styles */
 .thought-item {
-    height: 3;
+    height: 1;
     padding: 0 1;
     border: none;
+    margin: 0;
 }
 
 .thought-item:hover {
-    background: $boost;
+    background: $panel;
 }
 
 .thought-item.-selected {
-    background: $accent;
-    color: $text;
+    background: $panel;
 }
 
-.time-section {
-    margin: 1 0;
-    border-top: solid $foreground-muted;
-    padding-top: 1;
-}
-
-.time-section-header {
-    text-style: bold;
-    color: $primary;
-    background: $surface;
+/* Section headers in flat ListView structure */
+.section-header {
+    height: 1;
     padding: 0 1;
+    border: none;
+    background: transparent;
+    margin: 0;
+}
+
+.section-header-text {
+    text-style: bold;
 }
 
 /* Filter styles */

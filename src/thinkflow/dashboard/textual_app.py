@@ -19,17 +19,9 @@ from .textual_components import (
     ThinkFlowHeader,
     ThinkFlowFooter
 )
+from .textual_components.thought_browser import ThoughtSelected
 from ..services import get_thought_service_cached, DashboardData
 from .state import DashboardState
-
-
-class ThoughtSelected(Message):
-    """Message sent when a thought is selected in the browser."""
-    
-    def __init__(self, thought_id: str, thought_content: str) -> None:
-        self.thought_id = thought_id
-        self.thought_content = thought_content
-        super().__init__()
 
 
 class FilterChanged(Message):
@@ -104,11 +96,12 @@ class ThinkFlowApp(App):
     
     def on_thought_selected(self, message: ThoughtSelected) -> None:
         """Handle thought selection from browser."""
-        self.state.selected_thought_id = message.thought_id
+        # Get the thought ID from the ThoughtWithInteractions
+        self.state.selected_thought_id = message.thought.thought.id
         
-        # Update detail panel
+        # Update detail panel with the full thought data
         detail = self.query_one("#thought_detail", ThoughtDetail)
-        detail.update_thought(message.thought_id, message.thought_content)
+        detail.on_thought_selected(message)
     
     def on_filter_changed(self, message: FilterChanged) -> None:
         """Handle filter changes."""
