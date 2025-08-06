@@ -303,10 +303,11 @@ class ThoughtBrowser(ListView):
         
         # Try to restore selection to same thought
         if selected_thought_id:
-            self._restore_to_thought_id(selected_thought_id)
+            # Use call_after_refresh to ensure ListView is fully updated
+            self.call_after_refresh(self._restore_to_thought_id, selected_thought_id)
         else:
             # If no specific thought to restore, select first available thought
-            self._auto_select_first_available()
+            self.call_after_refresh(lambda: self._auto_select_first_available())
     
     def _auto_select_first(self, thought: ThoughtWithInteractions) -> None:
         """Auto-select the first thought by setting ListView index."""
@@ -327,7 +328,8 @@ class ThoughtBrowser(ListView):
         for i, item in enumerate(self._nodes):
             if isinstance(item, ThoughtItem):
                 self.index = i
-                # The highlight event will trigger automatically
+                # Ensure the selection message is sent to update right panel
+                self.post_message(ThoughtSelected(item.thought))
                 break
     
     def _restore_to_thought_id(self, thought_id: str) -> None:
@@ -335,7 +337,22 @@ class ThoughtBrowser(ListView):
         for i, item in enumerate(self._nodes):
             if isinstance(item, ThoughtItem):
                 if item.thought.thought.id == thought_id:
+                    # Set the index and force ListView to update its state
                     self.index = i
+                    # Ensure the highlighting is properly applied
+                    self.call_after_refresh(self._validate_and_send_selection, thought_id)
                     return
         # If not found, select first available
         self._auto_select_first_available()
+    
+    def _validate_and_send_selection(self, expected_thought_id: str) -> None:
+        """Validate selection and send message after restoration."""
+        # Verify we have the correct thought selected
+        if (self.highlighted_child and 
+            isinstance(self.highlighted_child, ThoughtItem) and 
+            self.highlighted_child.thought.thought.id == expected_thought_id):
+            # Send selection message to update right panel
+            self.post_message(ThoughtSelected(self.highlighted_child.thought))
+        else:
+            # If validation fails, try to restore again or fallback
+            self._auto_select_first_available()
