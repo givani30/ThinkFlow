@@ -27,6 +27,7 @@ dependencies = [
     "pytest-asyncio>=1.0.0",
     "plyer>=2.1.0",
     "ctranslate2==4.4.0",
+    "textual>=5.2.0",
 ]
 
 [project.scripts]

@@ -17,12 +17,12 @@ from .data_commands import edit_command, delete_command
 from .config_commands import config_app
 from .daemon_commands import daemon_command, app as daemon_app
 from .export_commands import export_app
-from ..dashboard import SplitPanelDashboard
+from ..dashboard.textual_app import ThinkFlowApp
 
 def dashboard_command():
-    """Launch the split-panel dashboard."""
+    """Launch the Textual-based split-panel dashboard."""
     try:
-        app = SplitPanelDashboard()
+        app = ThinkFlowApp()
         app.run()
     except Exception as e:
         import traceback

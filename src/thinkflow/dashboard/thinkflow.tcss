@@ -1,0 +1,244 @@
+/* ThinkFlow Dashboard Styles */
+
+/* Main layout structure */
+#main {
+    height: 1fr;
+}
+
+#thought_browser {
+    width: 60%;
+    border: solid $primary;
+    padding: 1;
+}
+
+#thought_detail {
+    width: 40%; 
+    border: solid $secondary;
+    padding: 1;
+}
+
+#header {
+    height: 3;
+    background: $boost;
+    padding: 0 2;
+}
+
+#footer {
+    height: 3;
+    background: $boost;
+    padding: 0 2;
+}
+
+/* Thought browser styles */
+.thought-item {
+    height: 3;
+    padding: 0 1;
+    border: none;
+}
+
+.thought-item:hover {
+    background: $boost;
+}
+
+.thought-item.-selected {
+    background: $accent;
+    color: $text;
+}
+
+.time-section {
+    margin: 1 0;
+    border-top: solid $foreground-muted;
+    padding-top: 1;
+}
+
+.time-section-header {
+    text-style: bold;
+    color: $primary;
+    background: $surface;
+    padding: 0 1;
+}
+
+/* Filter styles */
+.filter-active {
+    background: $success;
+    color: $text;
+    text-style: bold;
+}
+
+.filter-modal {
+    background: $surface;
+    border: solid $primary;
+    padding: 2;
+}
+
+.filter-title {
+    text-style: bold;
+    color: $primary;
+    text-align: center;
+    margin-bottom: 1;
+}
+
+/* Detail panel styles */
+.thought-content {
+    background: $surface;
+    border: solid $foreground-muted;
+    padding: 1;
+    margin-bottom: 1;
+    height: auto;
+    min-height: 6;
+}
+
+.thought-metadata {
+    color: $foreground-muted;
+    margin-bottom: 1;
+}
+
+.ai-interaction {
+    margin: 1 0;
+    padding: 1;
+    border: solid $foreground-muted;
+    background: $panel;
+}
+
+.ai-interaction-header {
+    text-style: bold;
+    color: $success;
+    margin-bottom: 1;
+}
+
+.ai-response {
+    background: $surface;
+    padding: 1;
+    border: solid $foreground-muted;
+    margin: 1 0;
+}
+
+.ai-response-collapsed {
+    height: 3;
+    overflow: hidden;
+}
+
+.ai-response-expanded {
+    height: auto;
+    max-height: 20;
+    overflow: auto;
+}
+
+/* Action buttons */
+.action-buttons {
+    layout: grid;
+    grid-size: 2 2;
+    grid-gutter: 1;
+    margin-top: 1;
+}
+
+.action-button {
+    height: 3;
+    min-width: 12;
+}
+
+.action-button:hover {
+    background: $primary;
+    color: $text;
+}
+
+/* Header layout */
+.header-content {
+    layout: horizontal;
+    align: center middle;
+    height: 100%;
+}
+
+.app-title {
+    text-style: bold;
+    color: $primary;
+    margin-right: 2;
+}
+
+.status-indicator {
+    color: $success;
+    margin-right: 2;
+}
+
+.search-box {
+    color: $foreground-muted;
+    margin-right: 2;
+}
+
+.filter-indicator {
+    color: $accent;
+}
+
+/* Footer layout */
+.footer-content {
+    layout: horizontal;
+    align: center middle;
+    height: 100%;
+}
+
+.shortcuts-text {
+    color: $foreground-muted;
+}
+
+/* List view customization */
+ListView {
+    background: transparent;
+}
+
+ListView > ListItem {
+    height: 3;
+    padding: 0 1;
+}
+
+ListView > ListItem:hover {
+    background: $boost;
+}
+
+ListView > ListItem.-highlight {
+    background: $accent;
+    color: $text;
+}
+
+/* Loading states */
+.loading {
+    text-align: center;
+    color: $foreground-muted;
+}
+
+/* Empty states */
+.empty-state {
+    text-align: center;
+    color: $foreground-muted;
+    padding: 2;
+}
+
+/* Modal dialog styles */
+ModalScreen {
+    align: center middle;
+}
+
+ModalScreen > Container {
+    width: 60;
+    height: 20;
+    background: $surface;
+    border: solid $primary;
+}
+
+/* Responsive adjustments for small terminals - handled in Python code */
+
+/* Focus indicators */
+*:focus {
+    border: solid $accent;
+}
+
+/* Scrollbar styling */
+ScrollView {
+    scrollbar-size: 1 1;
+    scrollbar-background: $panel;
+    scrollbar-color: $primary;
+}
+
+/* Text wrapping */
+.wrap-text {
+    text-wrap: wrap;
+}
