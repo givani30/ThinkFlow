@@ -11,6 +11,17 @@
     padding: 1;
 }
 
+#sections {
+    overflow: auto;
+    height: 1fr;
+}
+
+Collapsible {
+    height: auto;
+    min-height: 0;
+    max-height: 10;
+}
+
 #thought_detail {
     width: 40%; 
     border: solid $foreground-muted;
